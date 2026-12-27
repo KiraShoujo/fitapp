@@ -1,7 +1,7 @@
 'use strict';
 async function preguntarIA(texto,archivo,lado=1024){
  if(!iaFit())throw Error('Conecta la nube y activa la IA en Perfil. Necesitas internet.')
- if(!await preguntar('Se enviarán la imagen comprimida y los detalles a tu servidor y a Anthropic para analizarla. El uso de la API puede generar un cargo.','Analizar'))throw Error('Análisis cancelado.')
+ if(!await preguntar('Se enviarán la imagen comprimida y los detalles a tu servidor y a Cloudflare AI para estimar los nutrientes. Sin costo dentro de la cuota gratuita. Revisa las estimaciones antes de guardarlas.','Analizar'))throw Error('Análisis cancelado.')
  return fotoFit(texto,await blobABase64(await comprimir(archivo,lado)))
 }
 const num = (v) => { const x = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(x) ? x : null; };

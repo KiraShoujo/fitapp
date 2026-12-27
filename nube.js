@@ -65,8 +65,12 @@ function combinar(loc,rem){
  return out
 }
 function summary(){
- const fecha=claveFecha(),d=dia(fecha),meta=d?.metaDelDia>0?d.metaDelDia:metas().calorias
- return {fecha,kcal:r0(meta+quemadas(d)-totales(d).calorias),agua:d?.aguaMl||0,rutina:tituloDia(diaPlan(hoyNumero()))}
+ const fecha=claveFecha(),d=dia(fecha),m=metas(),t=totales(d),ses=sesionesDe(fecha)
+ const num=v=>Number.isFinite(Number(v))?Number(v):0
+ const meta=d?.metaDelDia>0?d.metaDelDia:m.calorias
+ return {fecha,kcal:r0(meta+quemadas(d)-t.calorias),agua:d?.aguaMl||0,rutina:tituloDia(diaPlan(hoyNumero())),
+ macros:[[num(t.proteina),num(m.proteinaG)],[num(t.carbohidratos),num(m.carbohidratosG)],[num(t.grasa),num(m.grasaG)]],
+ ejercicio:ses.length>0||num(d?.caloriasEntrenamiento)>0,min:ses.reduce((a,s)=>a+num(s.minutos),0),gasto:num(d?.caloriasEntrenamiento),consumo:r0(t.calorias)}
 }
 async function api(path,body){
  if(!cfg)throw Error('Conecta la nube en Perfil.')
@@ -116,11 +120,11 @@ async function sync(manual=false){
    if(!next.perfil||!next.dias||!almacen.set(CLAVE,JSON.stringify(next)))throw Error('No se pudo guardar la copia local.')
    S=next;cacheTodos=null;cfg.h=huellas(S);pintar()
   }
-  if(S.perfil && cfg.day!==claveFecha() && !pull && same)push=true
+  if(S.perfil && !pull && same && (manual || cfg.day!==claveFecha() || cfg.summaryVersion!==2))push=true
   if(push){
    const enviar=JSON.stringify(data())
    const result=await api('/diario',{rev:remote.rev,datos:JSON.parse(enviar),resumen:summary()})
-   cfg.rev=result.rev;cfg.dirty=enviar!==JSON.stringify(data())
+   cfg.summaryVersion=2;cfg.rev=result.rev;cfg.dirty=enviar!==JSON.stringify(data())
   }else{cfg.rev=remote.rev;cfg.dirty=false}
   if(mezcla)aviso('Cambios de tus dos equipos combinados')
   if(!cfg.h)cfg.h=huellas(S)
