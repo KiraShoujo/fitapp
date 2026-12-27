@@ -243,7 +243,7 @@ function dibujarFigura(canvas, patron, fase, conPeso, color = '#fff') {
 
 const avisos = {
   ctx: null,
-  activo: localStorage.getItem('fitapp.sonido') !== '0',
+  activo: almacen.get('fitapp.sonido') !== '0',
   voz: null,
   desbloquear() {
     try {
@@ -753,29 +753,29 @@ Object.assign(acciones, {
   'f-objetivo': (b) => { filtros.objetivo = b.dataset.v; pintar(); },
   'f-duracion': (b) => { filtros.duracion = Number(b.dataset.v); pintar(); },
   'abrir-plan': () => abrir({ tipo: 'plan' }),
-  'plan-sugerido': () => {
-    if (S.plan.length && !confirm('¿Reemplazar tu plan actual por el sugerido?')) return;
+  'plan-sugerido': async () => {
+    if (S.plan.length && !(await preguntar('¿Reemplazar tu plan actual por el sugerido?', 'Reemplazar'))) return;
     crearPlanSugerido(); guardar(); pintarHoja(); pintar(); aviso('Plan creado');
   },
-  'borrar-plan': () => { if (!confirm('¿Borrar el plan semanal?')) return; S.plan = []; guardar(); pintarHoja(); pintar(); },
+  'borrar-plan': async () => { if (!(await preguntar('¿Borrar el plan semanal?', 'Borrar'))) return; S.plan = []; guardar(); pintarHoja(); pintar(); },
   'abrir-fuerza': (b) => abrir({ tipo: 'fuerza', nombre: b.dataset.nombre }),
 
   // Sesión
   'serie-hecha': () => completarSerie(),
   'saltar-descanso': () => { if (SES && SES.fase === 'descansando') terminarDescanso(); },
   'mas-descanso': () => { SES.restantes += 15; SES.total += 15; actualizarReloj(); },
-  'saltar-ej': () => { if (confirm('¿Saltar este ejercicio?')) saltarEjercicio(); },
+  'saltar-ej': async () => { if (await preguntar('¿Saltar este ejercicio?', 'Saltar')) saltarEjercicio(); },
   pausa: () => { SES.pausado = !SES.pausado; pintarHoja(); },
-  sonido: () => { avisos.activo = !avisos.activo; localStorage.setItem('fitapp.sonido', avisos.activo ? '1' : '0'); if (!avisos.activo) avisos.detener(); pintarHoja(); },
+  sonido: () => { avisos.activo = !avisos.activo; almacen.set('fitapp.sonido', avisos.activo ? '1' : '0'); if (!avisos.activo) avisos.detener(); pintarHoja(); },
   kg: (b) => { SES.kg = clamp(r1(SES.kg + Number(b.dataset.n)), 0, 300); $('#kg-ses').textContent = fmt(SES.kg) + ' kg'; },
   reps: (b) => { SES.reps = clamp(SES.reps + Number(b.dataset.n), 0, 100); $('#reps-ses').textContent = SES.reps; },
-  'salir-sesion': () => {
+  'salir-sesion': async () => {
     if (SES.fase === 'terminado') return cerrarSesion();
-    if (!confirm('¿Terminar la rutina ahora?')) return;
+    if (!(await preguntar('¿Terminar la rutina ahora?', 'Terminar'))) return;
     terminarSesion();
   },
   'guardar-sesion': () => { const kcal = kcalSesion(); guardarSesion(); cerrarSesion(); ui.tab = 'entrenar'; pintar(); aviso(`Entrenamiento guardado: ${kcal} kcal`); },
-  'descartar-sesion': () => { if (confirm('¿Salir sin guardar este entrenamiento?')) cerrarSesion(); }
+  'descartar-sesion': async () => { if (await preguntar('¿Salir sin guardar este entrenamiento?', 'Salir')) cerrarSesion(); }
 });
 
 // Filtros y plan (inputs)

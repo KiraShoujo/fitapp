@@ -319,12 +319,12 @@ Object.assign(acciones, {
     if (m.pesoKg) { S.perfil.pesoActualKg = m.pesoKg; dia(claveFecha(), true).pesoKg = m.pesoKg; aplicarMetas(); }
     guardar(); pintarHoja(); aviso('Medidas guardadas');
   },
-  'borrar-medida': (b) => {
-    if (!confirm('¿Eliminar este registro?')) return;
+  'borrar-medida': async (b) => {
+    if (!(await preguntar('¿Eliminar este registro?', 'Eliminar'))) return;
     S.medidas = S.medidas.filter((m) => m.fecha !== b.dataset.fecha); guardar(); pintarHoja();
   },
   'vista-foto': (b) => { const h = hojaActual(); h.vista = b.dataset.v; h.antes = h.despues = null; pintarHoja(); },
-  'borrar-foto': async (b) => { if (!confirm('¿Eliminar esta foto?')) return; await borrarFoto(b.dataset.id); pintarFotos(); }
+  'borrar-foto': async (b) => { if (!(await preguntar('¿Eliminar esta foto?', 'Eliminar'))) return; await borrarFoto(b.dataset.id); pintarFotos(); }
 });
 
 document.addEventListener('input', (ev) => {
@@ -341,7 +341,7 @@ document.addEventListener('change', async (ev) => {
       const blob = await comprimir(el.files[0]);
       await guardarFoto({ id: uid(), fecha: iso(new Date()), vista: h.vista, blob });
       aviso('Foto guardada'); pintarFotos();
-    } catch (e) { alert(e.message); }
+    } catch (e) { avisoLargo(e.message); }
     el.value = '';
   }
 });

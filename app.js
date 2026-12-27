@@ -97,6 +97,37 @@ function aviso(t) {
   temporizadorAviso = setTimeout(() => { el.hidden = true; }, 2600);
 }
 
+// Almacenamiento local seguro (en algunos navegadores localStorage no está disponible).
+const almacen = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+};
+/** true cuando la app corre como página publicada en Claude (sincronización e IA disponibles). */
+const EN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
+
+// Diálogos propios (Claude no permite confirm/alert del navegador).
+function preguntar(mensaje, si = 'Sí', no = 'Cancelar') {
+  return new Promise((ok) => {
+    const cont = document.createElement('div');
+    cont.className = 'dialogo-fondo';
+    cont.innerHTML = `<div class="dialogo" role="dialog" aria-modal="true"><div class="dialogo-texto"></div>
+      <div class="fila">${no ? '<button class="boton secundario" data-r="0"></button>' : ''}<button class="boton" data-r="1"></button></div></div>`;
+    cont.querySelector('.dialogo-texto').textContent = mensaje;
+    if (no) cont.querySelector('[data-r="0"]').textContent = no;
+    cont.querySelector('[data-r="1"]').textContent = si;
+    cont.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-r]');
+      if (!b && ev.target !== cont) return;
+      ev.stopPropagation();
+      cont.remove();
+      ok(!!b && b.dataset.r === '1');
+    });
+    document.body.appendChild(cont);
+    setTimeout(() => { const b = cont.querySelector('[data-r="1"]'); if (b) b.focus(); }, 30);
+  });
+}
+const avisoLargo = (mensaje) => preguntar(mensaje, 'Entendido', '');
+
 // ───────────────────────── Datos ─────────────────────────
 
 function estadoVacio() {
@@ -108,7 +139,7 @@ function estadoVacio() {
 
 function cargar() {
   try {
-    const t = localStorage.getItem(CLAVE);
+    const t = almacen.get(CLAVE);
     if (!t) return estadoVacio();
     return Object.assign(estadoVacio(), JSON.parse(t));
   } catch (e) {
@@ -121,11 +152,9 @@ let S = cargar();
 let ALIMENTOS = [];
 
 function guardar() {
-  try {
-    localStorage.setItem(CLAVE, JSON.stringify(S));
-  } catch (e) {
-    aviso('No se pudo guardar: el almacenamiento está lleno.');
-  }
+  const ok = almacen.set(CLAVE, JSON.stringify(S));
+  if (ok && window.alGuardarNube) window.alGuardarNube();
+  if (!ok) aviso('No se pudo guardar en este navegador.');
 }
 
 function dia(k, crear = false) {
@@ -406,11 +435,12 @@ function pantallaBienvenida() {
     <div class="portada" style="margin-top:20px">
       <div style="font-size:44px">💪🥗</div>
       <div class="titulo-grande" style="margin:8px 0 6px">FitApp</div>
-      <div>Tu diario de comidas, agua, sueño, peso y ejercicio. Funciona sin internet y tus datos se quedan en tu teléfono.</div>
+      <div>${EN_CLAUDE ? 'Tu diario de comidas, agua, sueño, peso y ejercicio. Tus datos se guardan en tu cuenta de Claude y aparecen en todos tus dispositivos.' : 'Tu diario de comidas, agua, sueño, peso y ejercicio. Funciona sin internet. La nube es opcional.'}</div>
     </div>
+    ${window.tarjetaNube?.()||""}
     <button class="boton" data-a="abrir-perfil">Crear mi perfil</button>
-    <button class="boton secundario" data-a="importar">📥 Importar respaldo de la app del iPad</button>
-    <p class="peq suave centro">Si ya usas FitApp en el iPad: allá ve a Perfil → Copia de seguridad, guárdala en iCloud Drive y luego impórtala aquí.</p>
+    <button class="boton secundario" data-a="importar">📥 Importar respaldo ${EN_CLAUDE ? '(de GitHub o del iPad)' : 'de la app del iPad'}</button>
+    <p class="peq suave centro">${EN_CLAUDE ? '¿Ya tienes datos en la versión de GitHub o del iPad? Allá ve a Perfil → Guardar respaldo, guárdalo en iCloud Drive y luego impórtalo aquí. Si ya usaste esta versión en otro dispositivo, espera unos segundos: tus datos aparecen solos.' : 'Si ya usas FitApp en el iPad: allá ve a Perfil → Copia de seguridad, guárdala en iCloud Drive y luego impórtala aquí.'}</p>
   </div>`;
 }
 
@@ -572,7 +602,7 @@ function consejosSemana(promedio, diasReg, sueno, agua, m) {
 
 function pantallaPerfil() {
   const p = S.perfil, m = metas();
-  const ultimo = localStorage.getItem('fitapp.ultimoRespaldo');
+  const ultimo = almacen.get('fitapp.ultimoRespaldo');
   return `<div class="pantalla pila">
     <div class="titulo-grande">Perfil</div>
     <div class="portada">
@@ -582,20 +612,21 @@ function pantallaPerfil() {
         <div class="macro"><div class="mini">TMB</div><b>${m.tmb}</b></div><div class="macro"><div class="mini">Gasto (TDEE)</div><b>${m.tdee}</b></div></div>
     </div>
     <button class="boton" data-a="abrir-perfil">✏️ Editar perfil y metas</button>
+    ${window.tarjetaNube ? window.tarjetaNube() : ''}
     <div class="tarjeta pila">
       <h3>💾 Copia de seguridad</h3>
-      <div class="peq suave">Tus datos viven solo en este teléfono. Guarda una copia en Archivos / iCloud Drive cada semana. El archivo es el mismo formato que la app del iPad: puedes pasar tus datos de uno a otro.</div>
-      <div class="peq negrita" style="color:${ultimo ? 'var(--verde)' : 'var(--naranja)'}">${ultimo ? 'Último respaldo: ' + new Date(Number(ultimo)).toLocaleString('es') : 'Aún no has hecho ningún respaldo.'}</div>
-      <label class="fila peq"><input type="checkbox" id="respaldo-fotos" ${localStorage.getItem('fitapp.respaldoFotos') !== '0' ? 'checked' : ''}> Incluir fotos de progreso</label>
+      <div class="peq suave">${EN_CLAUDE ? 'Tus datos ya se guardan solos en tu cuenta de Claude. El archivo de respaldo sirve para pasarlos a la versión de GitHub o a la app del iPad, o para traer aquí lo que tenías allá.' : 'Guarda respaldos aunque uses la nube. Guarda una copia en Archivos / iCloud Drive cada semana. El archivo es el mismo formato que la app del iPad: puedes pasar tus datos de uno a otro.'}</div>
+      <div class="peq negrita" style="color:${ultimo || EN_CLAUDE ? 'var(--verde)' : 'var(--naranja)'}">${ultimo ? 'Último respaldo: ' + new Date(Number(ultimo)).toLocaleString('es') : EN_CLAUDE ? '' : 'Aún no has hecho ningún respaldo.'}</div>
+      <label class="fila peq"><input type="checkbox" id="respaldo-fotos" ${almacen.get('fitapp.respaldoFotos') !== '0' ? 'checked' : ''}> Incluir fotos de progreso</label>
       <button class="boton" style="background:linear-gradient(135deg,#2F8CFF,#5B5CE6)" data-a="exportar">⬆️ Guardar respaldo</button>
       <button class="boton secundario" data-a="importar">⬇️ Restaurar / importar desde archivo</button>
     </div>
-    <div class="tarjeta pila">
+    ${EN_CLAUDE ? '' : `<div class="tarjeta pila">
       <h3>📲 Usar como app</h3>
       <div class="peq suave">En Safari toca <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Se abre a pantalla completa y funciona sin internet.</div>
-    </div>
-    <button class="boton peligro" data-a="borrar-todo">Borrar todos mis datos de este teléfono</button>
-    <div class="mini tenue centro">FitApp Web · v1.4 · sin anuncios, sin cuentas</div>
+    </div>`}
+    <button class="boton peligro" data-a="borrar-todo">${EN_CLAUDE ? 'Borrar todos mis datos (también de la nube)' : 'Borrar todos mis datos de este teléfono'}</button>
+    <div class="mini tenue centro">FitApp · v1.6.2 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
   </div>`;
 }
 
@@ -854,7 +885,7 @@ function crearRespaldo() {
     fecha: iso(fechaDeClave(k)), pesoKg: d.pesoKg ?? null, aguaMl: r0(d.aguaMl), pasos: r0(d.pasos),
     caloriasActivas: Number(d.caloriasActivas) || 0, caloriasEntrenamiento: Number(d.caloriasEntrenamiento) || 0,
     horasSueno: Number(d.horasSueno) || 0, metaDelDia: r0(d.metaDelDia), notas: d.notas || '',
-    entradas: d.entradas.map((e) => ({ codigoAlimento: e.codigoAlimento || null, nombre: e.nombre, gramos: Number(e.gramos) || 0,
+    entradas: d.entradas.map((e) => ({ id: e.id, codigoAlimento: e.codigoAlimento || null, nombre: e.nombre, gramos: Number(e.gramos) || 0,
       tipo: e.tipo, fechaHora: e.fechaHora, calorias: Number(e.calorias) || 0, proteina: Number(e.proteina) || 0,
       carbohidratos: Number(e.carbohidratos) || 0, grasa: Number(e.grasa) || 0 }))
   }));
@@ -905,11 +936,17 @@ function leerRespaldo(r) {
 
 async function exportar() {
   const respaldo = crearRespaldo();
-  if (window.fotosParaRespaldo && localStorage.getItem('fitapp.respaldoFotos') !== '0') respaldo.fotos = await window.fotosParaRespaldo();
+  if (window.fotosParaRespaldo && almacen.get('fitapp.respaldoFotos') !== '0') respaldo.fotos = await window.fotosParaRespaldo();
   const datos = JSON.stringify(respaldo);
   const nombre = `FitApp-respaldo-${claveFecha()}.json`;
   const archivo = new File([datos], nombre, { type: 'application/json' });
-  localStorage.setItem('fitapp.ultimoRespaldo', String(Date.now()));
+  almacen.set('fitapp.ultimoRespaldo', String(Date.now()));
+  if (EN_CLAUDE) {
+    try {
+      const dl = await window.claude.use('downloads');
+      if (dl) { await dl.save({ filename: nombre, data: datos }); aviso('Respaldo guardado.'); pintar(); return; }
+    } catch (e) { avisoLargo('No se pudo guardar el archivo: ' + (e && e.message ? e.message : 'cancelado')); return; }
+  }
   try {
     if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
       await navigator.share({ files: [archivo], title: 'Respaldo FitApp' });
@@ -982,6 +1019,9 @@ const acciones = {
   },
   'borrar-entrada': (b) => {
     const d = dia(ui.fecha);
+    if(d.entradas.some(x=>x.id===b.dataset.id)){
+      d._borradas=[...new Set([...(d._borradas||[]),b.dataset.id])]
+    }
     d.entradas = d.entradas.filter((x) => x.id !== b.dataset.id);
     guardar(); pintar(); aviso('Eliminado');
   },
@@ -1014,8 +1054,8 @@ const acciones = {
     c.vecesUsada = (c.vecesUsada || 0) + 1;
     guardar(); cerrarTodo(); aviso(faltan ? `Añadido (${faltan} alimento no encontrado)` : `«${c.nombre}» añadido`);
   },
-  'borrar-comida': (b) => {
-    if (!confirm('¿Eliminar esta comida frecuente?')) return;
+  'borrar-comida': async (b) => {
+    if (!(await preguntar('¿Eliminar esta comida frecuente?', 'Eliminar'))) return;
     S.comidasGuardadas.splice(Number(b.dataset.i), 1); guardar(); pintarResultados();
   },
 
@@ -1061,13 +1101,13 @@ const acciones = {
     pintarHoja();
   },
   'meta-manual': (b) => { const f = hojaActual().f; f.metaManual = String(Math.max(r0((leerNum(f.metaManual) || 0) + Number(b.dataset.n)), 800)); $('#p-meta').value = f.metaManual; },
-  'guardar-perfil': () => {
+  'guardar-perfil': async () => {
     const f = hojaActual().f, p = perfilDesdeFormulario(f);
     if (!p) { $('#error-perfil').textContent = 'Completa altura, peso y fecha de nacimiento.'; return; }
     if (p.alturaCm < 100 || p.alturaCm > 230) { $('#error-perfil').textContent = 'La altura debe estar entre 100 y 230 cm.'; return; }
     if (p.pesoActualKg < 30 || p.pesoActualKg > 300) { $('#error-perfil').textContent = 'El peso debe estar entre 30 y 300 kg.'; return; }
     if (f.manual && p.metaManual < minimas(p.sexo)) {
-      if (!confirm(`${p.metaManual} kcal está por debajo del mínimo recomendado (${minimas(p.sexo)}). ¿Guardar igual?`)) return;
+      if (!(await preguntar(`${p.metaManual} kcal está por debajo del mínimo recomendado (${minimas(p.sexo)}). ¿Guardar igual?`, 'Guardar igual'))) return;
     }
     const nuevo = !S.perfil;
     S.perfil = Object.assign(S.perfil || { fechaCreacion: iso(new Date()) }, p);
@@ -1089,7 +1129,13 @@ const acciones = {
   },
 
   // Agua y sueño
-  agua: (b) => { const d = dia(ui.fecha, true); d.aguaMl = clamp(d.aguaMl + Number(b.dataset.n), 0, 8000); guardar(); pintar(); },
+  agua: (b) => { const d = dia(ui.fecha, true); const antes=d.aguaMl||0
+    d.aguaMl = clamp(antes + Number(b.dataset.n), 0, 8000)
+    if(d.aguaMl!==antes){
+      if(!d._agua)d._agua={inicio:antes,mov:{}}
+      d._agua.mov[uid()]=d.aguaMl-antes
+    }
+    guardar(); pintar(); },
   sueno: (b) => { const d = dia(ui.fecha, true), n = Number(b.dataset.n); d.horasSueno = !d.horasSueno && n > 0 ? 7 : clamp((d.horasSueno || 0) + n, 0, 14); guardar(); pintar(); },
 
   // Actividad
@@ -1117,9 +1163,10 @@ const acciones = {
   // Respaldo
   exportar: () => exportar(),
   importar: () => $('#archivo').click(),
-  'borrar-todo': () => {
-    if (!confirm('¿Borrar TODOS tus datos de este teléfono? Haz un respaldo antes.')) return;
-    if (!confirm('Esto no se puede deshacer. ¿Seguro?')) return;
+  'borrar-todo': async () => {
+    if (JSON.parse(almacen.get("fitapp.conexion2")||"null")) return aviso("Desconecta la nube antes de borrar la copia local.")
+    if (!(await preguntar('¿Borrar TODOS tus datos? Haz un respaldo antes.', 'Borrar'))) return;
+    if (!(await preguntar('Esto no se puede deshacer. ¿Seguro?', 'Sí, borrar todo'))) return;
     S = estadoVacio(); cacheTodos = null; guardar(); ui.tab = 'hoy'; pintar();
   }
 };
@@ -1156,7 +1203,7 @@ document.addEventListener('input', (ev) => {
 
 document.addEventListener('change', (ev) => {
   const el = ev.target, h = hojaActual();
-  if (el.id === 'respaldo-fotos') localStorage.setItem('fitapp.respaldoFotos', el.checked ? '1' : '0');
+  if (el.id === 'respaldo-fotos') almacen.set('fitapp.respaldoFotos', el.checked ? '1' : '0');
   if (h && h.f && el.dataset.campo) h.f[el.dataset.campo] = el.value;
 });
 
@@ -1170,13 +1217,13 @@ $('#archivo').addEventListener('change', async (ev) => {
     if (window.importarFotos && Array.isArray(r.fotos) && r.fotos.length) await window.importarFotos(r.fotos);
     const dias = Object.keys(nuevo.dias).length;
     const fecha = r.fecha ? new Date(r.fecha).toLocaleString('es') : '';
-    if (!confirm(`Respaldo ${fecha}: ${dias} días registrados.\nTus datos actuales de este teléfono se reemplazarán. ¿Continuar?`)) return;
+    if (!(await preguntar(`Respaldo ${fecha}: ${dias} días registrados. Tus datos actuales se reemplazarán. ¿Continuar?`, 'Importar'))) return;
     S = nuevo; cacheTodos = null;
     if (S.perfil) aplicarMetas();
     guardar(); cerrarTodo(); ui.tab = 'hoy'; pintar();
     aviso('Datos importados');
   } catch (e) {
-    alert('No se pudo leer el archivo: ' + e.message);
+    avisoLargo('No se pudo leer el archivo: ' + e.message);
   }
 });
 
@@ -1194,7 +1241,8 @@ async function iniciar() {
   if (window.cargarEntrenar) await window.cargarEntrenar();
   pintar();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if (window.iniciarNube) window.iniciarNube();
+  if (!EN_CLAUDE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
   }
 }

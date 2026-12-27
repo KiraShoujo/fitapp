@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra sin internet.
 // Al publicar cambios, sube VERSION para que se actualice en el teléfono.
-const VERSION = 'fitapp-v1.4.0';
+const VERSION = 'fitapp-v1.6.2-beta';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -12,10 +12,9 @@ const ARCHIVOS = [
   './progreso.js',
   './cocina.js',
   './cuerpo.js',
+  './nube.js',
+  './ia.js',
   './manifest.webmanifest',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -25,7 +24,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((claves) => Promise.all(claves.filter((k) => k !== VERSION && k !== 'fitapp-librerias').map((k) => caches.delete(k))))
+      .then((claves) => Promise.all(claves.filter((k) => k.startsWith('fitapp-v') && k !== VERSION && k !== 'fitapp-librerias').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

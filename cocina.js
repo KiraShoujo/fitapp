@@ -16,7 +16,7 @@ function cargarScript(url) {
 }
 
 // Dictado con el micrófono (si el navegador lo permite). Si no, el 🎤 del teclado sirve igual.
-const Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+const Reconocimiento = EN_CLAUDE ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
 let dictadoActivo = null;
 function botonDictar(destino) {
   return Reconocimiento
@@ -37,9 +37,9 @@ function alternarDictado(b) {
       area.dispatchEvent(new Event('input', { bubbles: true }));
     };
     r.onend = () => { dictadoActivo = null; b.textContent = '🎤 Dictar'; };
-    r.onerror = (e) => { if (e.error === 'not-allowed') alert('Permite el micrófono para Safari en Ajustes del iPhone.'); };
+    r.onerror = (e) => { if (e.error === 'not-allowed') avisoLargo('Permite el micrófono para Safari en Ajustes del iPhone, o usa el 🎤 del teclado.'); };
     r.start(); dictadoActivo = r; b.textContent = '⏹ Detener';
-  } catch (e) { alert('El dictado no está disponible aquí. Usa el 🎤 del teclado.'); }
+  } catch (e) { avisoLargo('El dictado no está disponible aquí. Usa el 🎤 del teclado.'); }
 }
 
 // ───────────────────────── Intérprete de frases ─────────────────────────
@@ -263,8 +263,8 @@ VISTAS_EXTRA.escaner = function (h) {
   if (e.tipo === 'error') resultado = `<div class="tarjeta peq negrita" style="color:var(--coral)">⚠️ ${esc(e.texto)}</div>`;
   if (e.tipo === 'qr') resultado = `<div class="tarjeta pila"><div class="negrita" style="color:var(--naranja)">Este QR no es de un producto</div>
     <div class="mini suave" style="word-break:break-all">${esc(e.texto)}</div><div class="peq suave">Muchos QR llevan a la web de la marca. Escanea el código de barras o fotografía la tabla nutricional.</div></div>`;
-  if (e.tipo === 'sinProducto') resultado = `<div class="tarjeta pila"><div class="negrita" style="color:var(--naranja)">${e.sinConexion ? '📵 Sin conexión a internet' : esc(e.nombre || 'Producto no encontrado')}</div>
-    <div class="peq suave">${e.sinConexion ? `Leí el código ${e.codigo}, pero no puedo buscarlo sin internet.` : `El código ${e.codigo} no tiene calorías en la base abierta.`} Fotografía la tabla nutricional y quedará guardado para la próxima.</div>
+  if (e.tipo === 'sinProducto') resultado = `<div class="tarjeta pila"><div class="negrita" style="color:var(--naranja)">${e.sinConexion ? '📵 Sin conexión a internet' : e.sinBase ? '🏷️ Producto nuevo' : esc(e.nombre || 'Producto no encontrado')}</div>
+    <div class="peq suave">${e.sinBase ? `Leí el código ${e.codigo}. En la versión de Claude no puedo consultar la base de productos, pero la IA lee la tabla nutricional.` : e.sinConexion ? `Leí el código ${e.codigo}, pero no puedo buscarlo sin internet.` : `El código ${e.codigo} no tiene calorías en la base abierta.`} Fotografía la tabla nutricional y quedará guardado para la próxima.</div>
     <button class="boton" style="background:linear-gradient(135deg,#22C47A,#2F8CFF)" data-a="escaner-modo" data-v="etiqueta">📄 Fotografiar la tabla nutricional</button>
     <button class="boton secundario" data-a="escaner-manual">Escribir los datos a mano</button></div>`;
   if (e.tipo === 'encontrado') {
@@ -306,7 +306,17 @@ async function procesarEscaneo(archivo) {
     const r = await buscarOpenFoodFacts(codigo);
     if (r.estado === 'encontrado') { const a = guardarProducto(r.producto, codigo); h.gramos = null; return estado({ tipo: 'encontrado', codigo: a.codigo, nuevo: true }); }
     h.nombre = r.nombre || '';
-    return estado({ tipo: 'sinProducto', codigo, nombre: r.nombre, sinConexion: r.estado === 'sinConexion' });
+    return estado({ tipo: 'sinProducto', codigo, nombre: r.nombre, sinConexion: r.estado === 'sinConexion' && !EN_CLAUDE, sinBase: EN_CLAUDE && r.estado === 'sinConexion' });
+  }
+  if (window.leerTablaIA && window.iaFit()) {
+    estado({ tipo: 'trabajando', texto: 'Leyendo la tabla con IA…' });
+    try {
+      const d = await window.leerTablaIA(archivo);
+      if (!d || !d.encontro) return estado({ tipo: 'error', texto: 'No pude leer la tabla. Toma la foto de frente, que se vean los números y sin reflejos. También puedes escribir los datos a mano.' });
+      if (d.nombre && !h.nombre) h.nombre = d.nombre;
+      h.estado = null;
+      return abrirFormularioProducto(h, d);
+    } catch (e) { return estado({ tipo: 'error', texto: e.message || 'No se pudo leer la foto.' }); }
   }
   estado({ tipo: 'trabajando', texto: 'Leyendo la tabla nutricional… (la primera vez descarga el lector)' });
   let filas;
@@ -594,7 +604,7 @@ Object.assign(acciones, {
     guardar(); pintarHoja();
   },
   'quitar-despensa': (b) => { S.despensa = S.despensa.filter((x) => x !== b.dataset.codigo); guardar(); pintarHoja(); },
-  'vaciar-despensa': () => { if (!confirm('¿Vaciar tu despensa?')) return; S.despensa = []; guardar(); pintarHoja(); },
+  'vaciar-despensa': async () => { if (!(await preguntar('¿Vaciar tu despensa?', 'Vaciar'))) return; S.despensa = []; guardar(); pintarHoja(); },
   'tipo-plato': (b) => { hojaActual().tipoPlato = b.dataset.tipo; pintarHoja(); },
   'otros-platos': () => { hojaActual().semilla++; pintarHoja(); },
   'registrar-plato': (b) => {

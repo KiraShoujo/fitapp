@@ -1,7 +1,2 @@
-# FitApp Web
-
-Diario de comidas, agua, sueño, peso y ejercicio. Funciona sin internet y los datos se quedan en el teléfono.
-
-- Abrir en Safari del iPhone → Compartir → «Añadir a pantalla de inicio».
-- Respaldo compatible con la app FitApp del iPad (Perfil → Copia de seguridad).
-- Para publicar cambios: sube los archivos nuevos y cambia `VERSION` en `sw.js`.
+# FitApp personal 1.6 beta
+Diario local de alimentación y ejercicio con conexión opcional. Conecta solo tu propio Worker desde Perfil. Guarda una copia antes de sincronizar. No publiques claves ni respaldos. Las estimaciones por foto requieren conexión y revisión manual.
