@@ -273,3 +273,11 @@ select optgroup { font-weight: 700; }
 
 /* Estado de la nube */
 .nube-punto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+
+/* Total por comida (1.6.4) */
+.total-comida { margin-top: 10px; padding: 12px 14px; border-radius: 16px; background: rgba(127,127,127,.08); display: flex; flex-direction: column; gap: 8px; }
+.total-comida .fila-total { display: flex; justify-content: space-between; align-items: baseline; }
+.macros-total { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 13px; }
+.macros-total .punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.macros-total b { display: block; font-size: 15px; }
+.macro-barra { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; }

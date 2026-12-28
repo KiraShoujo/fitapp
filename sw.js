@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra sin internet.
 // Al publicar cambios, sube VERSION para que se actualice en el teléfono.
-const VERSION = 'fitapp-v1.6.3-macros';
+const VERSION = 'fitapp-v1.6.4-totales';
 const ARCHIVOS = [
   './',
   './index.html',

@@ -425,6 +425,24 @@ function pintar() {
   app.innerHTML = contenido + barraTabs();
 }
 
+// Total de una comida: suma de calorías y macros, y de dónde vienen sus calorías (proteína y carbos 4 kcal/g, grasa 9).
+function totalComida(tipo, lista) {
+  const t = lista.reduce((a, e) => ({ k: a.k + (e.calorias || 0), p: a.p + (e.proteina || 0), c: a.c + (e.carbohidratos || 0), g: a.g + (e.grasa || 0) }), { k: 0, p: 0, c: 0, g: 0 });
+  const kp = t.p * 4, kc = t.c * 4, kg = t.g * 9, suma = kp + kc + kg;
+  const pct = (x) => (suma ? Math.round((x / suma) * 100) : 0);
+  const meta = metas().calorias || 0;
+  const barra = suma ? `<div class="macro-barra">${[[kp, '#FF4F8B'], [kc, '#2F8CFF'], [kg, '#FFB020']].map(([x, c]) => x ? `<span style="flex:${x};background:${c}"></span>` : '').join('')}</div>` : '';
+  return `<div class="total-comida">
+    <div class="fila-total"><span class="negrita">Total ${tipo.nombre.toLowerCase()}</span><span class="negrita">${r0(t.k)} kcal</span></div>
+    <div class="macros-total">
+      <div><span class="punto" style="background:#FF4F8B"></span>Proteína <b>${fmt(t.p)} g</b> <span class="suave">${pct(kp)}%</span></div>
+      <div><span class="punto" style="background:#2F8CFF"></span>Carbos <b>${fmt(t.c)} g</b> <span class="suave">${pct(kc)}%</span></div>
+      <div><span class="punto" style="background:#FFB020"></span>Grasa <b>${fmt(t.g)} g</b> <span class="suave">${pct(kg)}%</span></div>
+    </div>${barra}
+    ${meta ? `<div class="mini suave">Es el ${Math.round((t.k / meta) * 100)}% de tu meta del día (${r0(meta)} kcal).</div>` : ''}
+  </div>`;
+}
+
 function barraTabs() {
   const t = (id, ico, nombre) => `<button class="tab ${ui.tab === id ? 'activa' : ''}" data-a="tab" data-tab="${id}"><span class="ico">${ico}</span>${nombre}</button>`;
   return `<nav class="tabs">${t('hoy', '🍽️', 'Hoy')}${t('entrenar', '🏋️', 'Entrenar')}${t('progreso', '📈', 'Progreso')}${t('perfil', '👤', 'Perfil')}</nav>`;
@@ -499,7 +517,7 @@ function pantallaHoy() {
           <span class="num negrita">${r0(e.calorias)}</span>
           <button class="circulo" style="width:32px;height:32px;font-size:15px" data-a="borrar-entrada" data-id="${e.id}" aria-label="Eliminar">✕</button></div>`;
       }
-      html += '</div>';
+      html += totalComida(tipo, lista) + '</div>';
     } else if (delAyer.length) {
       const kAyer = r0(delAyer.reduce((s, e) => s + e.calorias, 0));
       html += `<button class="chip-accion" style="margin-top:10px;background:${tipo.c}1f;color:${tipo.c}" data-a="repetir" data-tipo="${tipo.id}">↩︎ Repetir ${tipo.nombre.toLowerCase()} de ayer · ${kAyer} kcal</button>`;
@@ -626,7 +644,7 @@ function pantallaPerfil() {
       <div class="peq suave">En Safari toca <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Se abre a pantalla completa y funciona sin internet.</div>
     </div>`}
     <button class="boton peligro" data-a="borrar-todo">${EN_CLAUDE ? 'Borrar todos mis datos (también de la nube)' : 'Borrar todos mis datos de este teléfono'}</button>
-    <div class="mini tenue centro">FitApp · v1.6.2 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
+    <div class="mini tenue centro">FitApp · v1.6.4 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
   </div>`;
 }
 
