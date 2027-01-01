@@ -35,7 +35,7 @@ Si no hay una tabla nutricional legible, responde {"calorias": null}.`, archivo,
 async function analizarPlato(archivo, detalle) {
   const r = await preguntarIA(`Eres una nutricionista experta. Mira la foto de una comida (contexto: Panamá y Latinoamérica).
 ${detalle ? 'Detalles que da la persona: «' + detalle.replace(/[«»]/g, '') + '».\n' : ''}Identifica cada alimento visible por separado (por ejemplo: arroz, pollo, ensalada, salsa, bebida).
-Estima el peso en gramos de cada uno según el tamaño del plato, los cubiertos y la profundidad del recipiente; si hay aceite o salsa visible, inclúyelo.
+Las calorías de cada alimento deben coincidir con 4 × proteína + 4 × carbohidratos + 9 × grasa. Si el usuario da detalles (leche, azúcar, aceite), úsalos en el cálculo. Estima el peso en gramos de cada uno según el tamaño del plato, los cubiertos y la profundidad del recipiente; si hay aceite o salsa visible, inclúyelo.
 Calcula calorías, proteína, carbohidratos y grasa de cada alimento con valores típicos de tablas nutricionales para esa cantidad.
 Responde solo con este JSON:
 {"es_comida": true,
@@ -48,6 +48,10 @@ Responde solo con este JSON:
     nota: r && typeof r.nota === 'string' ? r.nota.slice(0, 240) : '',
     items: lista.slice(0, 12).map((a) => {
       const g = Math.max(num(a.gramos) || 100, 1);
+      // Si las calorías no cuadran con los macros (4·P + 4·C + 9·G), se marca para revisar.
+      const kc = num(a.calorias) || 0, km = 4 * (num(a.proteina) || 0) + 4 * (num(a.carbohidratos) || 0) + 9 * (num(a.grasa) || 0);
+      const noCuadra = kc > 25 && Math.abs(kc - km) > Math.max(25, kc * 0.35);
+      if (noCuadra) a.confianza = 'baja';
       return {
         nombre: String(a.nombre || 'Alimento').slice(0, 80), gramosBase: g, gramos: Math.round(g),
         k: (num(a.calorias) || 0) / g, p: (num(a.proteina) || 0) / g, c: (num(a.carbohidratos) || 0) / g, gr: (num(a.grasa) || 0) / g,
@@ -59,11 +63,21 @@ Responde solo con este JSON:
 
 const valoresItem = (it) => ({ calorias: it.k * it.gramos, proteina: it.p * it.gramos, carbohidratos: it.c * it.gramos, grasa: it.gr * it.gramos });
 
+// Cambiar un alimento que la IA confundió: se busca en tu base y se recalcula con sus valores por gramo.
+function resultadosIA(i, q) {
+  const lista = q && q.trim() ? buscar(q).slice(0, 6) : [];
+  if (!q || !q.trim()) return '<div class="mini suave">Escribe el alimento correcto. Los gramos se mantienen y las calorías se recalculan.</div>';
+  if (!lista.length) return '<div class="mini suave">No lo encontré en tu base. Puedes corregir el nombre arriba y ajustar a mano, o crearlo en «Nuevo alimento».</div>';
+  return lista.map((a) => `<button class="fila entre resultado-ia" data-a="ia-elegir" data-i="${i}" data-codigo="${esc(a.codigo)}">
+    <span class="crece" style="text-align:left"><span class="negrita">${esc(a.nombre)}</span><div class="mini suave">${esc(a.descripcion_porcion)} · P ${fmt(a.proteina)} · C ${fmt(a.carbohidratos)} · G ${fmt(a.grasa)} por 100 g</div></span>
+    <b class="num">${r0(a.calorias)}<span class="mini suave"> kcal/100 g</span></b></button>`).join('');
+}
+
 VISTAS_EXTRA.fotoIA = function (h) {
   const t = tipoInfo(h.tipoComida);
   const items = h.items || [];
   const total = items.filter((i) => i.incluir).reduce((s, i) => { const v = valoresItem(i); s.k += v.calorias; s.p += v.proteina; return s; }, { k: 0, p: 0 });
-  const color = { alta: 'var(--verde)', media: 'var(--naranja)', baja: 'var(--coral)' };
+  const color = { alta: 'var(--verde)', media: 'var(--naranja)', baja: 'var(--coral)', tuya: 'var(--violeta)' };
   let resultado = '';
   if (h.estado === 'trabajando') resultado = '<div class="tarjeta centro peq negrita">⏳ Analizando tu plato con IA…</div>';
   if (h.error) resultado = `<div class="tarjeta peq negrita" style="color:var(--coral)">⚠️ ${esc(h.error)}</div>`;
@@ -75,12 +89,18 @@ VISTAS_EXTRA.fotoIA = function (h) {
       return `<div class="tarjeta pila" style="gap:8px;opacity:${it.incluir ? 1 : 0.5}">
         <div class="fila entre"><input type="text" data-ia-nombre="${i}" value="${esc(it.nombre)}" style="padding:9px 12px;font-weight:700">
           <label class="fila mini" style="flex:none"><input type="checkbox" data-ia-incluir="${i}" ${it.incluir ? 'checked' : ''}> Incluir</label></div>
-        <div class="fila entre"><span class="numerico"><button class="circulo" data-a="ia-gramos" data-i="${i}" data-n="-10">−</button>
-          <b class="num" style="min-width:70px;text-align:center">${it.gramos} g</b><button class="circulo" data-a="ia-gramos" data-i="${i}" data-n="10">+</button></span>
-          <span style="text-align:right"><b class="num">${r0(v.calorias)} kcal</b><div class="mini suave">P ${fmt(v.proteina)} · C ${fmt(v.carbohidratos)} · G ${fmt(v.grasa)}</div></span></div>
-        <div class="mini" style="color:${color[it.confianza]}">Confianza ${it.confianza}${it.confianza !== 'alta' ? ': ajusta los gramos si ves que no cuadra' : ''}</div></div>`;
+        ${it.buscando ? `<div class="pila" style="gap:6px"><div class="fila" style="gap:6px"><input type="search" data-ia-q="${i}" value="${esc(it.q || '')}" placeholder="¿Qué es en realidad? Ej.: huevo, arroz…" style="padding:9px 12px">
+            <button class="chip" data-a="ia-cancelar-cambio" data-i="${i}">Cancelar</button></div>
+          <div class="pila" style="gap:4px" id="ia-res-${i}">${resultadosIA(i, it.q)}</div></div>`
+        : `<button class="chip" style="align-self:flex-start" data-a="ia-cambiar" data-i="${i}">🔄 No es esto, cambiar alimento</button>`}
+        <div class="fila entre"><span class="numerico"><button class="circulo" data-a="ia-gramos" data-i="${i}" data-n="-10" aria-label="Restar 10 g">−</button>
+          <span class="fila" style="gap:2px;flex:none"><input type="text" inputmode="decimal" data-ia-gramos="${i}" value="${it.gramos}" style="width:64px;padding:8px 4px;text-align:center;font-weight:700"><span class="mini suave">g</span></span>
+          <button class="circulo" data-a="ia-gramos" data-i="${i}" data-n="10" aria-label="Sumar 10 g">+</button></span>
+          <span style="text-align:right"><b class="num" id="ia-k-${i}">${r0(v.calorias)} kcal</b><div class="mini suave" id="ia-m-${i}">P ${fmt(v.proteina)} · C ${fmt(v.carbohidratos)} · G ${fmt(v.grasa)}</div></span></div>
+        <input type="range" class="barra-cant" data-ia-barra="${i}" min="0" max="${Math.max(400, Math.ceil((it.gramosBase * 3) / 50) * 50, it.gramos)}" step="5" value="${it.gramos}" aria-label="Gramos de ${esc(it.nombre)}">
+        <div class="mini" style="color:${color[it.confianza]}">${it.confianza === 'tuya' ? '✓ Elegido por ti: calorías de tu base de alimentos' : 'Confianza ' + it.confianza + (it.confianza !== 'alta' ? ': ajusta los gramos si ves que no cuadra' : '')}</div></div>`;
     }).join('')}
-    <button class="boton" style="background:${t.g}" data-a="ia-agregar">Añadir a ${t.nombre} · ${r0(total.k)} kcal · ${r0(total.p)} g proteína</button>
+    <button class="boton" style="background:${t.g}" data-a="ia-agregar" id="ia-total">Añadir a ${t.nombre} · ${r0(total.k)} kcal · ${r0(total.p)} g proteína</button>
     <div class="mini tenue">Las porciones son una estimación por foto. Para más precisión pesa lo que puedas o usa las medidas con la mano.</div>`;
   }
   return cabecera('Foto del plato', '‹ Atrás') + `<div class="hoja-cuerpo pila">
@@ -117,8 +137,21 @@ Object.assign(acciones, {
   },
   'ia-gramos': (b) => {
     const it = hojaActual().items[Number(b.dataset.i)];
-    it.gramos = Math.max(it.gramos + Number(b.dataset.n), 5);
+    it.gramos = Math.max(it.gramos + Number(b.dataset.n), 0);
     pintarHoja();
+  },
+  'ia-cambiar': (b) => {
+    const it = hojaActual().items[Number(b.dataset.i)];
+    it.buscando = true; it.q = it.q || (it.nombre || '').split(/\s+/)[0] || '';
+    pintarHoja();
+    setTimeout(() => { const el = document.querySelector(`[data-ia-q="${b.dataset.i}"]`); if (el) { el.focus(); el.select(); } }, 50);
+  },
+  'ia-cancelar-cambio': (b) => { hojaActual().items[Number(b.dataset.i)].buscando = false; pintarHoja(); },
+  'ia-elegir': (b) => {
+    const it = hojaActual().items[Number(b.dataset.i)], a = alimento(b.dataset.codigo);
+    if (!a) return;
+    Object.assign(it, { nombre: a.nombre, codigo: a.codigo, k: a.calorias / 100, p: a.proteina / 100, c: a.carbohidratos / 100, gr: a.grasa / 100, confianza: 'tuya', buscando: false, incluir: true });
+    pintarHoja(); aviso('Cambiado a ' + a.nombre);
   },
   'ia-agregar': () => {
     const h = hojaActual(), d = dia(ui.fecha, true);
@@ -126,7 +159,7 @@ Object.assign(acciones, {
     for (const it of h.items) {
       if (!it.incluir || !(it.gramos > 0)) continue;
       const v = valoresItem(it);
-      d.entradas.push({ id: uid(), codigoAlimento: null, nombre: it.nombre.trim() || 'Alimento', gramos: it.gramos, tipo: h.tipoComida,
+      d.entradas.push({ id: uid(), codigoAlimento: it.codigo || null, nombre: it.nombre.trim() || 'Alimento', gramos: it.gramos, tipo: h.tipoComida,
         fechaHora: horaPara(ui.fecha), calorias: r1(v.calorias), proteina: r1(v.proteina), carbohidratos: r1(v.carbohidratos), grasa: r1(v.grasa) });
       n++;
     }
@@ -146,6 +179,20 @@ document.addEventListener('input', (ev) => {
   if (!h || h.tipo !== 'fotoIA') return;
   if (el.id === 'ia-detalle') h.detalle = el.value;
   if (el.dataset.iaNombre != null) h.items[Number(el.dataset.iaNombre)].nombre = el.value;
+  if (el.dataset.iaQ != null) { const i = Number(el.dataset.iaQ); h.items[i].q = el.value; const r = $('#ia-res-' + i); if (r) r.innerHTML = resultadosIA(i, el.value); return; }
+  const gi = el.dataset.iaBarra ?? el.dataset.iaGramos;
+  if (gi != null) {
+    const i = Number(gi), it = h.items[i], n = Number(String(el.value).replace(',', '.'));
+    if (!(n >= 0)) return;
+    it.gramos = Math.round(n);
+    const v = valoresItem(it);
+    $('#ia-k-' + i).textContent = r0(v.calorias) + ' kcal';
+    $('#ia-m-' + i).textContent = `P ${fmt(v.proteina)} · C ${fmt(v.carbohidratos)} · G ${fmt(v.grasa)}`;
+    const otro = el.dataset.iaBarra != null ? document.querySelector(`[data-ia-gramos="${i}"]`) : document.querySelector(`[data-ia-barra="${i}"]`);
+    if (otro) { if (otro.type === 'range' && it.gramos > Number(otro.max)) otro.max = it.gramos; otro.value = it.gramos; }
+    const t = tipoInfo(h.tipoComida), tot = h.items.filter((x) => x.incluir).reduce((s, x) => { const w = valoresItem(x); s.k += w.calorias; s.p += w.proteina; return s; }, { k: 0, p: 0 });
+    $('#ia-total').textContent = `Añadir a ${t.nombre} · ${r0(tot.k)} kcal · ${r0(tot.p)} g proteína`;
+  }
 });
 
 // Botón en «Añadir alimento», el primero de la lista.

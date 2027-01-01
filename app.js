@@ -644,7 +644,7 @@ function pantallaPerfil() {
       <div class="peq suave">En Safari toca <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Se abre a pantalla completa y funciona sin internet.</div>
     </div>`}
     <button class="boton peligro" data-a="borrar-todo">${EN_CLAUDE ? 'Borrar todos mis datos (también de la nube)' : 'Borrar todos mis datos de este teléfono'}</button>
-    <div class="mini tenue centro">FitApp · v1.6.4 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
+    <div class="mini tenue centro">FitApp · v1.6.7 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
   </div>`;
 }
 
@@ -742,10 +742,7 @@ function hojaDetalle(h) {
     </div>
     <div class="tarjeta pila">
       <div class="etiqueta">¿Cuánto?</div>
-      <div class="numerico"><button class="circulo" data-a="gramos" data-n="-10">−</button>
-        <input type="text" inputmode="decimal" id="gramos" value="${esc(h.gramos)}" data-enfocar>
-        <span class="unidad">g</span><button class="circulo" data-a="gramos" data-n="10">+</button></div>
-      <div class="chips">${[0.5, 1, 1.5, 2].map((n) => `<button class="chip" data-a="porciones" data-n="${n}">${fmt(n)} × ${esc(a.descripcion_porcion)}</button>`).join('')}</div>
+      ${bloqueCantidad(h, a, g)}
       ${manos.length ? `<div class="etiqueta">Sin balanza, con tu mano:</div><div class="manos">${manos.map((x) =>
         `<button class="mano" data-a="mano" data-g="${x.g}"><div class="e">${x.e}</div><div class="mini negrita">${x.nombre}</div><div class="mini suave">${x.g} g</div></button>`).join('')}</div>` : ''}
       <div id="vista-valores">${bloques(valores(a, g))}</div>
@@ -756,6 +753,53 @@ function hojaDetalle(h) {
   </div>`;
 }
 
+// ── Cantidad (1.6.6): gramos o porciones, barra deslizante, ajuste fino y medidas propias ──
+const PASOS_PORCION = [0.25, 0.5, 0.75, 1, 1.5, 2, 3];
+function fraccion(p) {
+  const q = Math.round((Number(p) || 0) * 4) / 4, e = Math.floor(q), s = { 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' }[q - e] || '';
+  return e ? e + s : (s || '0');
+}
+function leerFraccion(t) {
+  t = String(t || '').trim().replace(',', '.');
+  const m = t.match(/^(\d+(?:\.\d+)?)?\s*([¼½¾])?$/);
+  if (!m || (!m[1] && !m[2])) return null;
+  return (Number(m[1]) || 0) + ({ '¼': 0.25, '½': 0.5, '¾': 0.75 }[m[2]] || 0);
+}
+const porcionDe = (a) => (a && a.porcion_gramos > 0 ? a.porcion_gramos : 100);
+const maxBarra = (a, g) => Math.max(600, Math.ceil((porcionDe(a) * 4) / 50) * 50, Math.ceil((g * 1.25) / 50) * 50);
+const misMedidas = (a) => (a && a.codigo && S.uso[a.codigo] && S.uso[a.codigo].medidas) || [];
+function bloqueCantidad(h, a, g) {
+  const p = h.modo === 'p', porc = porcionDe(a), max = maxBarra(a, g);
+  return `<div class="segmentos"><button class="${p ? '' : 'sel'}" data-a="modo-cant" data-modo="g">Gramos</button><button class="${p ? 'sel' : ''}" data-a="modo-cant" data-modo="p">Porciones</button></div>
+      <div class="numerico"><button class="circulo" data-a="paso-cant" data-n="-1" aria-label="Restar">−</button>
+        <input type="text" inputmode="decimal" id="${p ? 'porciones-n' : 'gramos'}" value="${p ? fraccion(g / porc) : esc(h.gramos)}">
+        <span class="unidad">${p ? 'porc.' : 'g'}</span><button class="circulo" data-a="paso-cant" data-n="1" aria-label="Sumar">+</button></div>
+      <div class="mini suave centro" id="equiv-cant">${p ? fmt(g) + ' g' : fraccion(g / porc) + ' × ' + esc(a.descripcion_porcion)}</div>
+      <input type="range" class="barra-cant" id="barra-cant" min="0" max="${p ? 16 : max}" step="${p ? 1 : 5}" value="${p ? Math.min(16, Math.round((g / porc) * 4)) : Math.min(max, g)}" aria-label="Cantidad">
+      <div class="fila-barra mini suave"><span>0</span><span>${p ? '2 porc.' : fmt(max / 2) + ' g'}</span><span>${p ? '4 porc.' : fmt(max) + ' g'}</span></div>
+      <div class="finos">${[-10, -1, 1, 10].map((n) => `<button class="chip" data-a="gramos" data-n="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)} g</button>`).join('')}</div>
+      <div class="etiqueta">Porciones rápidas · ${esc(a.descripcion_porcion)} = ${fmt(porc)} g</div>
+      <div class="chips">${PASOS_PORCION.map((n) => `<button class="chip${Math.abs(n * porc - g) < 0.5 ? ' sel' : ''}" data-a="porciones" data-n="${n}" data-g="${n * porc}">${fraccion(n)} ×</button>`).join('')}</div>
+      ${a.codigo ? `<div class="etiqueta">Mis medidas</div>
+      <div class="chips">${misMedidas(a).map((m, i) => `<span class="chip-mia"><button class="chip${Math.abs(m.g - g) < 0.5 ? ' sel' : ''}" data-a="mano" data-g="${m.g}">${esc(m.n)} · ${fmt(m.g)} g</button><button class="chip-x" data-a="borrar-medida" data-i="${i}" aria-label="Borrar ${esc(m.n)}">✕</button></span>`).join('')}
+        <button class="chip chip-nueva" data-a="guardar-medida" id="btn-medida">＋ Guardar ${fmt(g)} g como medida</button></div>` : ''}`;
+}
+function refrescarCantidad(h, a, g) {
+  const porc = porcionDe(a), p = h.modo === 'p';
+  const barra = $('#barra-cant');
+  if (barra) {
+    if (!p && g > Number(barra.max)) barra.max = maxBarra(a, g);
+    barra.value = p ? Math.min(16, Math.round((g / porc) * 4)) : Math.min(Number(barra.max), g);
+  }
+  const inp = $(p ? '#porciones-n' : '#gramos');
+  if (inp && document.activeElement !== inp) inp.value = p ? fraccion(g / porc) : h.gramos;
+  const eq = $('#equiv-cant');
+  if (eq) eq.textContent = p ? fmt(g) + ' g' : fraccion(g / porc) + ' × ' + a.descripcion_porcion;
+  const bm = $('#btn-medida');
+  if (bm) bm.textContent = '＋ Guardar ' + fmt(g) + ' g como medida';
+  document.querySelectorAll('[data-a="porciones"],[data-a="mano"]').forEach((b) => b.classList.toggle('sel', Math.abs(Number(b.dataset.g) - g) < 0.5));
+}
+
 function refrescarDetalle() {
   const h = hojaActual();
   const a = alimento(h.codigo) || h.alimentoSuelto;
@@ -764,6 +808,7 @@ function refrescarDetalle() {
   $('#vista-valores').innerHTML = bloques(v);
   $('#kcal-btn').textContent = r0(v.calorias);
   $('#btn-confirmar').disabled = !(g > 0);
+  refrescarCantidad(h, a, g);
 }
 
 // Nuevo alimento
@@ -1002,9 +1047,30 @@ const acciones = {
     S.uso[b.dataset.codigo] = { esFavorito: !u.esFavorito, vecesUsado: u.vecesUsado };
     guardar(); cacheTodos = null; pintarHoja();
   },
-  gramos: (b) => { const h = hojaActual(); h.gramos = fmt(Math.max((leerNum(h.gramos) || 0) + Number(b.dataset.n), 0)); $('#gramos').value = h.gramos; refrescarDetalle(); },
-  porciones: (b) => { const h = hojaActual(); const a = alimento(h.codigo) || h.alimentoSuelto; h.gramos = fmt(a.porcion_gramos * Number(b.dataset.n)); $('#gramos').value = h.gramos; refrescarDetalle(); },
-  mano: (b) => { const h = hojaActual(); h.gramos = b.dataset.g; $('#gramos').value = h.gramos; refrescarDetalle(); },
+  gramos: (b) => { const h = hojaActual(); h.gramos = fmt(Math.max((leerNum(h.gramos) || 0) + Number(b.dataset.n), 0)); refrescarDetalle(); },
+  porciones: (b) => { const h = hojaActual(); const a = alimento(h.codigo) || h.alimentoSuelto; h.gramos = fmt(porcionDe(a) * Number(b.dataset.n)); refrescarDetalle(); },
+  mano: (b) => { const h = hojaActual(); h.gramos = b.dataset.g; refrescarDetalle(); },
+  'modo-cant': (b) => { const h = hojaActual(); h.modo = b.dataset.modo; pintarHoja(); },
+  'paso-cant': (b) => {
+    const h = hojaActual(), a = alimento(h.codigo) || h.alimentoSuelto, g = leerNum(h.gramos) || 0, n = Number(b.dataset.n);
+    if (h.modo === 'p') { const porc = porcionDe(a); h.gramos = fmt((Math.max(0, Math.round((g / porc) * 4) + n) / 4) * porc); }
+    else h.gramos = fmt(Math.max(0, Math.round(g / 5) * 5 + n * 5));
+    refrescarDetalle();
+  },
+  'guardar-medida': () => {
+    const h = hojaActual(), a = alimento(h.codigo) || h.alimentoSuelto, g = leerNum(h.gramos) || 0;
+    if (!a.codigo || !(g > 0)) return;
+    const nombre = (window.prompt(`Nombre para ${fmt(g)} g de ${a.nombre} (ej.: mi taza, mi plato)`, '') || '').trim().slice(0, 30);
+    if (!nombre) return;
+    const u = Object.assign({}, uso(a.codigo));
+    u.medidas = [...(u.medidas || []).filter((m) => m.n !== nombre), { n: nombre, g }];
+    S.uso[a.codigo] = u; guardar(); pintarHoja(); aviso('Medida guardada');
+  },
+  'borrar-medida': (b) => {
+    const h = hojaActual(), a = alimento(h.codigo) || h.alimentoSuelto, u = Object.assign({}, uso(a.codigo));
+    u.medidas = (u.medidas || []).filter((_, i) => i !== Number(b.dataset.i));
+    S.uso[a.codigo] = u; guardar(); pintarHoja();
+  },
   'tipo-detalle': (b) => { hojaActual().tipoComida = b.dataset.tipo; pintarHoja(); },
   'confirmar-detalle': () => {
     const h = hojaActual(), g = leerNum(h.gramos);
@@ -1208,6 +1274,12 @@ document.addEventListener('input', (ev) => {
   if (!h) return;
   if (el.id === 'q') { h.texto = el.value; pintarResultados(); return; }
   if (el.id === 'gramos') { h.gramos = el.value; refrescarDetalle(); return; }
+  if (el.id === 'porciones-n' || el.id === 'barra-cant') {
+    const a = alimento(h.codigo) || h.alimentoSuelto, porc = porcionDe(a);
+    if (el.id === 'barra-cant') h.gramos = fmt(h.modo === 'p' ? (Number(el.value) / 4) * porc : Number(el.value));
+    else { const n = leerFraccion(el.value); if (n == null) return; h.gramos = fmt(n * porc); }
+    refrescarDetalle(); return;
+  }
   if (el.id === 'minutos') { h.minutos = el.value; refrescarActividad(); return; }
   if (el.id === 'peso') { h.valor = el.value; return; }
   if (el.dataset.campo && h.f) {
@@ -1261,7 +1333,12 @@ async function iniciar() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (window.iniciarNube) window.iniciarNube();
   if (!EN_CLAUDE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
+    navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch((e) => console.warn('SW', e));
+    // Cuando llega una versión nueva, la app se recarga sola una vez para mostrarla.
+    if (navigator.serviceWorker.controller) {
+      let recargada = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recargada) { recargada = true; location.reload(); } });
+    }
   }
 }
 
