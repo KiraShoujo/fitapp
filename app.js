@@ -531,7 +531,7 @@ function pantallaHoy() {
       <div class="valor num">${agua} <span class="peq suave">ml</span></div>
       <div class="barra clara"><i style="background:#2FB5E8;width:${clamp(agua / m.aguaMl * 100, 0, 100)}%"></i></div>
       <div class="controles"><button class="circulo" data-a="agua" data-n="-250">−</button><button class="boton chico crece" style="background:linear-gradient(135deg,#2FB5E8,#2F8CFF)" data-a="agua" data-n="250">+ 1 vaso</button></div></div>
-    <div class="mini-tarjeta"><div class="fila entre"><span class="negrita">😴 Sueño</span><span class="mini suave">meta 7–9 h</span></div>
+    <div class="mini-tarjeta"><div class="fila entre"><span class="negrita">😴 Sueño</span><span class="mini suave">${d && d._suenoSalud ? '❤️ de Salud' : 'meta 7–9 h'}</span></div>
       <div class="valor num">${fmt(sueno)} <span class="peq suave">h</span></div>
       <div class="barra clara"><i style="background:#7A5CF0;width:${clamp(sueno / 8 * 100, 0, 100)}%"></i></div>
       <div class="controles"><button class="circulo" data-a="sueno" data-n="-0.5">−</button><button class="boton chico crece" style="background:linear-gradient(135deg,#5B5CE6,#9B5CFF)" data-a="sueno" data-n="0.5">${sueno ? '+ 30 min' : 'Dormí 7 h'}</button></div></div>
@@ -542,6 +542,7 @@ function pantallaHoy() {
     <div class="mini-tarjeta"><div class="negrita">🔥 Ejercicio</div>
       <div class="valor num">${r0(q)} <span class="peq suave">kcal</span></div>
       <div class="mini suave">${sesionesDe(k).length ? sesionesDe(k).map((s) => esc(s.nombre)).join(', ') : 'Nada registrado'}</div>
+      ${d && d.salud ? `<div class="mini" style="color:var(--violeta)">❤️ ${d.salud.pasos != null ? fmt(d.salud.pasos) + ' pasos' : ''}${d.salud.activa != null ? ' · ' + r0(d.salud.activa) + ' kcal activas' : ''}${d.salud.ejercicio != null ? ' · ' + r0(d.salud.ejercicio) + ' min' : ''}</div>` : ''}
       <button class="boton chico" data-a="abrir-actividad">Registrar actividad</button></div>
   </div>`;
   if (window.tarjetaSensaciones) html += tarjetaSensaciones(k);
@@ -632,6 +633,7 @@ function pantallaPerfil() {
     </div>
     <button class="boton" data-a="abrir-perfil">✏️ Editar perfil y metas</button>
     ${window.tarjetaNube ? window.tarjetaNube() : ''}
+    ${window.tarjetaSalud ? window.tarjetaSalud() : ''}
     <div class="tarjeta pila">
       <h3>💾 Copia de seguridad</h3>
       <div class="peq suave">${EN_CLAUDE ? 'Tus datos ya se guardan solos en tu cuenta de Claude. El archivo de respaldo sirve para pasarlos a la versión de GitHub o a la app del iPad, o para traer aquí lo que tenías allá.' : 'Guarda respaldos aunque uses la nube. Guarda una copia en Archivos / iCloud Drive cada semana. El archivo es el mismo formato que la app del iPad: puedes pasar tus datos de uno a otro.'}</div>
@@ -645,7 +647,7 @@ function pantallaPerfil() {
       <div class="peq suave">En Safari toca <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Se abre a pantalla completa y funciona sin internet.</div>
     </div>`}
     <button class="boton peligro" data-a="borrar-todo">${EN_CLAUDE ? 'Borrar todos mis datos (también de la nube)' : 'Borrar todos mis datos de este teléfono'}</button>
-    <div class="mini tenue centro">FitApp · v1.8.1 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
+    <div class="mini tenue centro">FitApp · v1.9.0 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
   </div>`;
 }
 
@@ -948,7 +950,7 @@ function crearRespaldo() {
   const registros = Object.entries(S.dias).map(([k, d]) => ({
     fecha: iso(fechaDeClave(k)), pesoKg: d.pesoKg ?? null, aguaMl: r0(d.aguaMl), pasos: r0(d.pasos),
     caloriasActivas: Number(d.caloriasActivas) || 0, caloriasEntrenamiento: Number(d.caloriasEntrenamiento) || 0,
-    horasSueno: Number(d.horasSueno) || 0, metaDelDia: r0(d.metaDelDia), notas: d.notas || '', sensaciones: d.sensaciones || null,
+    horasSueno: Number(d.horasSueno) || 0, metaDelDia: r0(d.metaDelDia), notas: d.notas || '', sensaciones: d.sensaciones || null, salud: d.salud || null,
     entradas: d.entradas.map((e) => ({ id: e.id, codigoAlimento: e.codigoAlimento || null, nombre: e.nombre, gramos: Number(e.gramos) || 0,
       tipo: e.tipo, fechaHora: e.fechaHora, calorias: Number(e.calorias) || 0, proteina: Number(e.proteina) || 0,
       carbohidratos: Number(e.carbohidratos) || 0, grasa: Number(e.grasa) || 0 }))
@@ -960,7 +962,8 @@ function crearRespaldo() {
       pesoObjetivoKg: Number(p.pesoObjetivoKg || p.pesoActualKg), nivelActividad: p.nivelActividad, objetivo: p.objetivo,
       metaCaloricaDiaria: m.calorias, metaProteinaG: m.proteinaG, metaCarbohidratosG: m.carbohidratosG, metaGrasaG: m.grasaG,
       metaAguaMl: m.aguaMl, metaManual: r0(p.metaManual), fechaCreacion: p.fechaCreacion || iso(new Date()),
-      diasMeta: p.diasMeta || null, diasMinimo: p.diasMinimo || null, planDesde: p.planDesde || null
+      diasMeta: p.diasMeta || null, diasMinimo: p.diasMinimo || null, planDesde: p.planDesde || null,
+      programa: p.programa || null, programasHechos: p.programasHechos || 0
     } : null,
     registros,
     alimentosPersonalizados: S.alimentosPersonalizados.map((a) => Object.assign({}, a, {
@@ -981,13 +984,14 @@ function leerRespaldo(r) {
     nuevo.perfil = { nombre: p.nombre, fechaNacimiento: p.fechaNacimiento, sexo: p.sexo, alturaCm: p.alturaCm,
       pesoActualKg: p.pesoActualKg, pesoObjetivoKg: p.pesoObjetivoKg, nivelActividad: p.nivelActividad, objetivo: p.objetivo,
       metaManual: p.metaManual || 0, fechaCreacion: p.fechaCreacion,
-      diasMeta: p.diasMeta || null, diasMinimo: p.diasMinimo || null, planDesde: p.planDesde || null };
+      diasMeta: p.diasMeta || null, diasMinimo: p.diasMinimo || null, planDesde: p.planDesde || null,
+      programa: p.programa || null, programasHechos: p.programasHechos || 0 };
   }
   for (const d of r.registros) {
     const k = claveFecha(new Date(d.fecha));
     nuevo.dias[k] = { pesoKg: d.pesoKg ?? null, aguaMl: d.aguaMl || 0, pasos: d.pasos || 0, caloriasActivas: d.caloriasActivas || 0,
       caloriasEntrenamiento: d.caloriasEntrenamiento || 0, horasSueno: d.horasSueno || 0, metaDelDia: d.metaDelDia || 0, notas: d.notas || '',
-      ...(d.sensaciones ? { sensaciones: d.sensaciones } : {}),
+      ...(d.sensaciones ? { sensaciones: d.sensaciones } : {}), ...(d.salud ? { salud: d.salud } : {}),
       entradas: (d.entradas || []).map((e) => Object.assign({ id: uid() }, e)) };
   }
   nuevo.alimentosPersonalizados = (r.alimentosPersonalizados || []).map((a) => {
@@ -1224,7 +1228,7 @@ const acciones = {
       d._agua.mov[uid()]=d.aguaMl-antes
     }
     guardar(); pintar(); },
-  sueno: (b) => { const d = dia(ui.fecha, true), n = Number(b.dataset.n); d.horasSueno = !d.horasSueno && n > 0 ? 7 : clamp((d.horasSueno || 0) + n, 0, 14); guardar(); pintar(); },
+  sueno: (b) => { const d = dia(ui.fecha, true), n = Number(b.dataset.n); delete d._suenoSalud; d.horasSueno = !d.horasSueno && n > 0 ? 7 : clamp((d.horasSueno || 0) + n, 0, 14); guardar(); pintar(); },
 
   // Actividad
   'abrir-actividad': () => abrir({ tipo: 'actividad', act: 'caminar', minutos: '30' }),

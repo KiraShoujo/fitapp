@@ -165,6 +165,7 @@ VISTAS_EXTRA.medidas = function (h) {
   const [bajo, alto] = S.perfil.sexo === 'masculino' ? [0.9, 1.0] : [0.8, 0.85];
   const historial = S.medidas.slice().sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).slice(0, 12);
   return cabecera('Medidas corporales', '‹ Atrás') + `<div class="hoja-cuerpo pila">
+    ${tarjetaSilueta(h)}
     <div class="tarjeta pila">
       <h3>📏 Medidas de hoy</h3><div class="mini suave">Solo se guarda lo que escribas hoy. Lo que dejes vacío no cambia. Con − y + partes de tu última medida.</div>
       ${TIPOS_MEDIDA.map((t) => { const ult = ultimaMedida(t.id) ?? (t.id === 'pesoKg' ? S.perfil.pesoActualKg : null); return `<div class="pila" style="gap:4px">
@@ -304,7 +305,9 @@ async function pintarFotos() {
         <div class="macro"><div class="mini">Peso</div><b>${txt(cambio('pesoKg'), 'kg')}</b></div>
         <div class="macro"><div class="mini">Cintura</div><b>${txt(cambio('cinturaCm'), 'cm')}</b></div></div></div>`;
   }
+  if (lista.length >= 2) html += `<button class="boton" style="background:linear-gradient(135deg,#2A2733,#5B5CE6)" data-a="abrir-timelapse">🎬 Ver mi evolución (${lista.length} fotos)</button>`;
   html += `<div class="subtitulo">Todas (${lista.length})</div>`;
+  contarFotos();
   html += lista.length ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${lista.map((f) => `<div class="pila" style="gap:4px">
       <img src="${url(f)}" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px">
       <div class="fila entre mini"><span class="suave">${fecha(f)}</span><button class="tenue" data-a="borrar-foto" data-id="${f.id}" aria-label="Eliminar">✕</button></div></div>`).join('')}</div>`
@@ -319,6 +322,7 @@ EXTRA_PROGRESO.unshift(function () {
     <div class="icono-caja" style="background:rgba(255,255,255,.22)">${icono}</div>
     <div class="crece"><div class="negrita">${titulo}</div><div class="mini" style="opacity:.92">${detalle}</div></div><span>›</span></button>`;
   return `<div class="pila">
+    ${acceso('abrir-logros', '🏅', `Logros · ${calcularLogros().filter((l) => l.hecho).length} de ${LOGROS.length}`, 'Medallas por rachas, récords, agua, fotos y programas', 'linear-gradient(135deg,#FFC233,#FF8A3D)')}
     ${acceso('abrir-mes', '🌸', `Tu ${nombreMes(claveFecha().slice(0, 7))}`, 'Resumen del mes: entrenos, constancia, medidas y récords', 'linear-gradient(135deg,#FF4F8B,#FF8A3D)')}
     ${acceso('abrir-revision', '✨', 'Revisión semanal', 'Cómo vas y pequeños ajustes', 'linear-gradient(135deg,#9B5CFF,#FF4F8B)')}
     ${acceso('abrir-medidas', '📏', 'Medidas corporales', 'Cintura, cadera, busto, brazos, muslos y más', 'linear-gradient(135deg,#2F8CFF,#5B5CE6)')}
@@ -330,6 +334,13 @@ EXTRA_PROGRESO.unshift(function () {
 
 Object.assign(acciones, {
   'abrir-revision': () => abrir({ tipo: 'revision' }),
+  'abrir-logros': () => abrir({ tipo: 'logros' }),
+  zona: (b) => { const h = hojaActual(); h.sel = b.dataset.t; pintarHoja(); },
+  'abrir-timelapse': () => { const h = hojaActual(); abrir({ tipo: 'timelapse', clase: 'hoja-sesion', vista: h.vista, vel: 900, alPintar: iniciarTimelapse }); },
+  'tl-pausa': () => { TL.pausado = !TL.pausado; const b = $('#tl-pausa'); if (b) b.textContent = TL.pausado ? '▶ Seguir' : '⏸ Pausa'; },
+  'tl-vel': (b) => { const h = hojaActual(); h.vel = Number(b.dataset.v); TL.vel = h.vel; document.querySelectorAll('[data-a="tl-vel"]').forEach((x) => x.classList.toggle('sel', x === b)); },
+  'tl-guardar': () => grabarTimelapse(),
+  'tl-cerrar': () => { pararTimelapse(); cerrar(); },
   'abrir-mes': () => abrir({ tipo: 'mes', mes: claveFecha().slice(0, 7) }),
   'mes-paso': (b) => { const h = hojaActual(); h.mes = sumarMes(h.mes, Number(b.dataset.n)); pintarHoja(); },
   'abrir-medidas': () => abrir({ tipo: 'medidas' }),
@@ -646,3 +657,153 @@ EXTRA_PROGRESO.push(function () {
     <div class="fila entre mini suave"><span>${fechaDeClave(dias[0]).toLocaleDateString('es', { day: 'numeric', month: 'short' })}</span><span>hoy</span></div>
   </div>`;
 });
+
+// ───────────────────────── Silueta de medidas (1.9) ─────────────────────────
+
+const ZONAS_CUERPO = [
+  { id: 'cuelloCm', y: 40, x1: 45, x2: 55 }, { id: 'bustoCm', y: 62, x1: 30, x2: 70 }, { id: 'brazoCm', y: 72, x1: 17, x2: 29, lado: true },
+  { id: 'cinturaCm', y: 88, x1: 31, x2: 69 }, { id: 'abdomenBajoCm', y: 102, x1: 30, x2: 70 }, { id: 'caderaCm', y: 116, x1: 28, x2: 72 },
+  { id: 'musloCm', y: 146, x1: 33, x2: 49, lado: true }, { id: 'pantorrillaCm', y: 178, x1: 36, x2: 48, lado: true }
+];
+function tarjetaSilueta(h) {
+  const sel = ZONAS_CUERPO.some((z) => z.id === h.sel) ? h.sel : 'cinturaCm';
+  const t = TIPOS_MEDIDA.find((x) => x.id === sel);
+  const l = S.medidas.filter((m) => m[sel] != null).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  const ult = l.length ? l[l.length - 1][sel] : null, cambio = l.length >= 2 ? ult - l[0][sel] : null;
+  const desde = l.length >= 2 ? new Date(l[0].fecha).toLocaleDateString('es', { month: 'long' }) : '';
+  const linea = (z) => { const on = z.id === sel, tiene = S.medidas.some((m) => m[z.id] != null);
+    return `<g data-a="zona" data-t="${z.id}" style="cursor:pointer"><rect x="${z.x1 - 4}" y="${z.y - 8}" width="${z.x2 - z.x1 + 8}" height="16" fill="transparent"/>
+      <line x1="${z.x1}" y1="${z.y}" x2="${z.x2}" y2="${z.y}" stroke="${on ? '#7B5CF0' : tiene ? '#F27BA8' : '#D9CFE8'}" stroke-width="${on ? 4.5 : 3}" stroke-linecap="round"/></g>`; };
+  return `<div class="tarjeta fila" style="gap:12px;align-items:center">
+    <svg viewBox="0 0 100 210" width="110" height="231" role="img" aria-label="Silueta: toca una zona para ver su medida">
+      <g fill="#F3D5C0" stroke="#D9B49A" stroke-width="1">
+        <circle cx="50" cy="20" r="14"/><rect x="44" y="33" width="12" height="9" rx="3"/>
+        <path d="M28 46 Q50 39 72 46 L74 96 Q76 112 72 120 L66 202 L54 202 L52 132 L48 132 L46 202 L34 202 L28 120 Q24 112 26 96 Z"/>
+        <path d="M28 48 L15 104 L21 106 L33 62 Z"/><path d="M72 48 L85 104 L79 106 L67 62 Z"/></g>
+      ${ZONAS_CUERPO.map(linea).join('')}
+    </svg>
+    <div class="crece pila" style="gap:4px">
+      <div class="mini suave">Toca una línea del cuerpo</div>
+      <div class="negrita" style="font-size:18px">${t.nombre}</div>
+      <div style="font-size:30px;font-weight:800" class="num">${ult != null ? fmt(ult) + ' <span class="peq suave">cm</span>' : '—'}</div>
+      ${cambio != null ? `<div class="peq negrita" style="color:${cambio <= 0 ? 'var(--verde)' : 'var(--naranja)'}">${cambio > 0 ? '+' : cambio < 0 ? '−' : ''}${fmt(Math.abs(cambio))} cm desde ${desde}</div>` : `<div class="peq suave">${ult != null ? 'Con otra medida verás cuánto cambió.' : 'Aún sin medir: escríbela abajo.'}</div>`}
+      ${l.length >= 2 ? grafica(l.map((m) => ({ y: m[sel] })), { color: '#7B5CF0', etiquetas: l.map((m) => new Date(m.fecha).toLocaleDateString('es', { day: 'numeric', month: 'short' })) }) : ''}
+      <div class="mini suave">${l.length} registro${l.length === 1 ? '' : 's'}</div>
+    </div></div>`;
+}
+
+// ───────────────────────── Logros (1.9) ─────────────────────────
+
+let numFotos = Number(almacen.get('fitapp.nfotos') || 0);
+function contarFotos() { todasLasFotos().then((l) => { if (l.length !== numFotos) { numFotos = l.length; almacen.set('fitapp.nfotos', String(numFotos)); } }).catch(() => {}); }
+setTimeout(contarFotos, 1500);
+
+function estadisticasLogros() {
+  const m = metas(), dias = Object.keys(S.dias).sort();
+  let rachaMax = 0, racha = 0, prev = null, agua = 0, comidas = 0, enMeta = 0, sentir = 0, dormir = 0;
+  for (const k of dias) {
+    const d = S.dias[k];
+    if (d.entradas && d.entradas.length) { racha = prev && sumarDias(prev, 1) === k ? racha + 1 : 1; prev = k; rachaMax = Math.max(rachaMax, racha);
+      comidas += d.entradas.length; const meta = d.metaDelDia > 0 ? d.metaDelDia : m.calorias, kc = totales(d).calorias; if (kc <= meta + 100 && kc >= meta * 0.7) enMeta++; }
+    if (d.aguaMl >= m.aguaMl) agua++;
+    if (d.sensaciones && Object.values(d.sensaciones).some(Boolean)) sentir++;
+    if (d.horasSueno >= 7) dormir++;
+  }
+  const semanas = {};
+  for (const s of S.sesiones) { const f = new Date(s.fecha), lunes = new Date(f); lunes.setDate(f.getDate() - ((f.getDay() + 6) % 7)); const k = claveFecha(lunes); (semanas[k] = semanas[k] || new Set()).add(claveFecha(f)); }
+  const meta = typeof diasMeta === 'function' ? diasMeta() : 4;
+  const pesos = S.medidas.filter((x) => x.pesoKg).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)).map((x) => x.pesoKg);
+  const primero = pesos[0] || S.perfil.pesoActualKg;
+  return {
+    ses: S.sesiones.length, rec: S.sesiones.reduce((a, x) => a + (x.records || 0), 0), rachaMax, agua, comidas, enMeta, sentir, dormir,
+    medidas: S.medidas.length, fotos: numFotos, kilo: Math.max(0, r1(primero - S.perfil.pesoActualKg)),
+    semanaCompleta: Object.values(semanas).some((x) => x.size >= meta) ? 1 : 0, express: S.sesiones.some((x) => /express/.test(x.nombre)) ? 1 : 0,
+    progSemana: (S.perfil.programa && typeof semanaPrograma === 'function' && semanaPrograma() >= 2) || S.perfil.programasHechos ? 1 : 0, progHecho: S.perfil.programasHechos || 0
+  };
+}
+const LOGROS = [
+  ['🎉', 'Primera rutina', 'ses', 1], ['💪', '5 entrenos', 'ses', 5], ['🏋️', '25 entrenos', 'ses', 25], ['🦾', '50 entrenos', 'ses', 50],
+  ['🏆', 'Primer récord', 'rec', 1], ['🥇', '10 récords', 'rec', 10], ['🔥', 'Racha de 3 días', 'rachaMax', 3], ['🔥', 'Racha de 7 días', 'rachaMax', 7],
+  ['🌟', 'Racha de 30 días', 'rachaMax', 30], ['💧', 'Meta de agua', 'agua', 1], ['🌊', 'Agua 7 días', 'agua', 7], ['🥗', '100 comidas', 'comidas', 100],
+  ['🎯', '7 días en meta', 'enMeta', 7], ['📏', 'Primera medida', 'medidas', 1], ['📐', 'Medidas 4 veces', 'medidas', 4], ['📸', 'Primera foto', 'fotos', 1],
+  ['🖼️', '3 fotos', 'fotos', 3], ['⚖️', 'Primer kilo menos', 'kilo', 1], ['🗓️', 'Semana completa', 'semanaCompleta', 1], ['⏱️', 'Modo express', 'express', 1],
+  ['💜', 'Me escucho 7 días', 'sentir', 7], ['😴', 'Dormir bien 7 días', 'dormir', 7], ['🚀', 'Semana 2 de un programa', 'progSemana', 1], ['👑', 'Programa completado', 'progHecho', 1]
+];
+function calcularLogros() {
+  const e = estadisticasLogros();
+  return LOGROS.map(([icono, nombre, k, meta]) => ({ icono, nombre, valor: Math.min(e[k] || 0, meta), meta, hecho: (e[k] || 0) >= meta }));
+}
+VISTAS_EXTRA.logros = function () {
+  const l = calcularLogros(), n = l.filter((x) => x.hecho).length;
+  const fondos = ['#FFE3EE', '#E4F7EE', '#FFF4D6', '#E6EEFF', '#F1EDFA'];
+  return cabecera('Logros', '‹ Atrás') + `<div class="hoja-cuerpo pila">
+    <div class="portada" style="background:linear-gradient(135deg,#FFC233,#FF8A3D)">
+      <div class="peq negrita" style="opacity:.92">🏅 Tus logros</div>
+      <div style="font-size:34px;font-weight:800">${n} de ${l.length}</div>
+      <div style="height:8px;border-radius:8px;background:rgba(255,255,255,.3);margin-top:6px"><div style="height:8px;border-radius:8px;background:#fff;width:${Math.max(3, n / l.length * 100)}%"></div></div></div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${l.map((x, i) => `<div class="tarjeta pila centro" style="gap:4px;padding:12px 6px;${x.hecho ? '' : 'opacity:.55'}">
+      <div style="width:48px;height:48px;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:24px;background:${x.hecho ? fondos[i % 5] : 'var(--campo)'};${x.hecho ? '' : 'filter:grayscale(1)'}">${x.icono}</div>
+      <div class="mini negrita">${x.nombre}</div><div class="mini suave">${x.hecho ? '✓ Logrado' : fmt(x.valor) + ' de ' + x.meta}</div></div>`).join('')}</div>
+  </div>`;
+};
+
+// ───────────────────────── Tu evolución en video (1.9) ─────────────────────────
+
+const TL = { fotos: [], i: 0, timer: null, pausado: false, vel: 900, grabando: false };
+function pararTimelapse() { clearTimeout(TL.timer); TL.timer = null; TL.fotos.forEach((f) => f.img && f.img.close && f.img.close()); TL.fotos = []; }
+VISTAS_EXTRA.timelapse = function (h) {
+  const puede = typeof MediaRecorder !== 'undefined' && HTMLCanvasElement.prototype.captureStream;
+  return `<div style="min-height:100%;display:flex;flex-direction:column;background:#1C1B22;color:#fff">
+    <div class="hoja-cab" style="background:transparent;color:#fff"><button style="color:#fff" data-a="tl-cerrar">✕ Cerrar</button><h2 style="color:#fff">🎬 Mi evolución · ${VISTAS_FOTO[h.vista]}</h2><span style="min-width:64px"></span></div>
+    <div style="padding:0 14px"><canvas id="tl-lienzo" width="900" height="1200" style="width:100%;aspect-ratio:3/4;border-radius:20px;background:#2A2733;display:block"></canvas></div>
+    <div class="pila" style="padding:12px 16px calc(14px + env(safe-area-inset-bottom));gap:10px">
+      <div class="segmentos oscuro">${[[1400, 'Lento'], [900, 'Normal'], [500, 'Rápido']].map(([v, t]) => `<button class="${h.vel === v ? 'sel' : ''}" data-a="tl-vel" data-v="${v}">${t}</button>`).join('')}</div>
+      <div class="fila"><button class="boton" style="background:rgba(255,255,255,.18);box-shadow:none" data-a="tl-pausa" id="tl-pausa">⏸ Pausa</button>
+      ${puede ? '<button class="boton" style="background:linear-gradient(135deg,#FF4F8B,#9B5CFF)" data-a="tl-guardar" id="tl-guardar">💾 Guardar video</button>' : ''}</div>
+      <div class="mini centro" style="opacity:.75">Tus fotos siguen solo en tu teléfono.</div></div></div>`;
+};
+async function iniciarTimelapse() {
+  const h = hojaActual(); if (!h || h.tipo !== 'timelapse') return;
+  pararTimelapse(); TL.vel = h.vel; TL.pausado = false; TL.i = 0;
+  const lista = (await todasLasFotos()).filter((f) => f.vista === h.vista).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  for (const f of lista) { try { TL.fotos.push({ f, img: await createImageBitmap(f.blob) }); } catch (e) {} }
+  if (hojaActual() !== h) return pararTimelapse();
+  const paso = () => { if (!TL.pausado) { dibujarCuadro(TL.i); TL.i = (TL.i + 1) % TL.fotos.length; } TL.timer = setTimeout(paso, TL.vel); };
+  if (TL.fotos.length) paso();
+}
+function dibujarCuadro(i) {
+  const c = $('#tl-lienzo'); if (!c || !TL.fotos[i]) return;
+  const g = c.getContext('2d'), { f, img } = TL.fotos[i], W = c.width, H = c.height;
+  const esc = Math.max(W / img.width, H / img.height), w = img.width * esc, h = img.height * esc;
+  g.fillStyle = '#2A2733'; g.fillRect(0, 0, W, H); g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+  const grad = g.createLinearGradient(0, H - 260, 0, H); grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(0,0,0,.65)');
+  g.fillStyle = grad; g.fillRect(0, H - 260, W, 260);
+  const primera = new Date(TL.fotos[0].f.fecha), dia = Math.round((new Date(f.fecha) - primera) / 864e5) + 1, peso = valorEn(f.fecha, 'pesoKg'), cint = valorEn(f.fecha, 'cinturaCm');
+  g.fillStyle = '#fff'; g.font = 'bold 64px -apple-system, system-ui, sans-serif'; g.textBaseline = 'alphabetic';
+  g.fillText(new Date(f.fecha).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }), 44, H - 110);
+  g.font = '600 40px -apple-system, system-ui, sans-serif';
+  g.fillText(['Día ' + dia, peso ? fmt(peso) + ' kg' : '', cint ? 'cintura ' + fmt(cint) + ' cm' : ''].filter(Boolean).join(' · '), 44, H - 50);
+  g.font = 'bold 34px -apple-system, system-ui, sans-serif'; g.textAlign = 'right'; g.fillText((i + 1) + '/' + TL.fotos.length, W - 44, 70); g.textAlign = 'left';
+}
+async function grabarTimelapse() {
+  const c = $('#tl-lienzo'), b = $('#tl-guardar');
+  if (!c || TL.grabando || !TL.fotos.length) return;
+  const tipo = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+  if (!tipo) return aviso('Este teléfono no permite guardar el video');
+  TL.grabando = true; TL.pausado = true; if (b) b.textContent = '⏺ Grabando…';
+  const rec = new MediaRecorder(c.captureStream(30), { mimeType: tipo }), partes = [];
+  rec.ondataavailable = (e) => e.data.size && partes.push(e.data);
+  const listo = new Promise((ok) => { rec.onstop = ok; });
+  rec.start();
+  for (let i = 0; i < TL.fotos.length; i++) { dibujarCuadro(i); await sleep(TL.vel); }
+  await sleep(TL.vel); rec.stop(); await listo;
+  TL.grabando = false; TL.pausado = false; if (b) b.textContent = '💾 Guardar video';
+  const ext = tipo.includes('mp4') ? 'mp4' : 'webm', archivo = new File([new Blob(partes, { type: tipo.split(';')[0] })], `mi-evolucion.${ext}`, { type: tipo.split(';')[0] });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo], title: 'Mi evolución' }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(archivo); a.download = archivo.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+{ const antes = acciones.cerrar; acciones.cerrar = () => { if (hojaActual() && hojaActual().tipo === 'timelapse') pararTimelapse(); antes(); }; }
