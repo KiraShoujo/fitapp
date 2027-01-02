@@ -358,6 +358,90 @@ function recordDe(h, antes) {
   return '';
 }
 
+// ───────────────────────── Programas de 4, 8 y 12 semanas (1.9) ─────────────────────────
+
+const esSuperior = (r) => r.zonas.some((z) => ['brazos', 'espalda', 'pecho', 'hombros'].includes(z));
+const PROGRAMAS = [
+  { id: 'gluteos8', nombre: 'Glúteos fuertes', icono: '🍑', semanas: 8, dias: 4, desc: 'Tres días de glúteo y pierna y uno de cuerpo completo.',
+    filtros: [(r) => r.zonas.includes('gluteos'), (r) => r.zonas.includes('piernas'), (r) => r.objetivo === 'gluteos', (r) => r.zonas.includes('cuerpo_completo')] },
+  { id: 'quema4', nombre: 'Quema grasa en casa', icono: '🔥', semanas: 4, dias: 4, desc: 'Circuitos de cuerpo completo y cardio de bajo impacto.',
+    filtros: [(r) => r.objetivo === 'bajar_peso', (r) => r.zonas.includes('cardio'), (r) => r.zonas.includes('cuerpo_completo'), (r) => r.objetivo === 'resistencia' || r.categoria === 'bajo_impacto'] },
+  { id: 'completo12', nombre: 'Cuerpo completo', icono: '💪', semanas: 12, dias: 3, desc: 'Tren inferior, tren superior y cuerpo completo, con progresión larga.',
+    filtros: [(r) => r.zonas.includes('piernas') || r.zonas.includes('gluteos'), esSuperior, (r) => r.zonas.includes('cuerpo_completo')] },
+  { id: 'movilidad4', nombre: 'Movilidad y postura', icono: '🧘', semanas: 4, dias: 3, desc: 'Movilidad, abdomen y espalda: ideal para días largos de oficina.',
+    filtros: [(r) => r.objetivo === 'movilidad', (r) => r.zonas.includes('abdomen') || r.zonas.includes('espalda'), (r) => r.objetivo === 'movilidad'] }
+];
+const DIAS_PROGRAMA = { 3: [2, 4, 6], 4: [2, 3, 5, 7] };
+const TEXTO_SEMANA = ['Semana base: técnica y buen ritmo', '+1 serie en cada ejercicio', '+1 serie y +2 repeticiones (o +5 s)', 'Semana suave: recupera para subir'];
+
+function programaActivo() { const p = S.perfil && S.perfil.programa; return p ? PROGRAMAS.find((x) => x.id === p.id) || null : null; }
+function semanaPrograma() {
+  const p = S.perfil.programa; if (!p) return 0;
+  return Math.floor((fechaDeClave(claveFecha()) - fechaDeClave(p.inicio)) / (7 * 864e5)) + 1;
+}
+/** Sube la rutina poco a poco según la semana del programa. */
+function ajustarSemana(r, sem) {
+  const ciclo = (sem - 1) % 4, bloque = Math.floor((sem - 1) / 4);
+  for (const e of r.ejercicios) {
+    const extra = bloque * 2 + (ciclo === 2 ? 2 : 0);
+    if (e.duracion_segundos > 0) e.duracion_segundos += (extra / 2) * 5; else e.repeticiones += extra;
+    if (ciclo === 1 || ciclo === 2) e.series += 1;
+    if (ciclo === 3) { e.series = Math.max(1, e.series - 1); e.descanso_segundos += 15; }
+  }
+  return r;
+}
+function textoSemana(sem) { const bloque = Math.floor((sem - 1) / 4); return TEXTO_SEMANA[(sem - 1) % 4] + (bloque ? ` · base +${bloque * 2} reps` : ''); }
+
+function empezarPrograma(prog) {
+  const usados = new Set(), semana = Math.floor(Date.now() / (7 * 864e5));
+  const elegir = (f) => {
+    const ops = RUTINAS.filter((r) => f(r) && r.nivel !== 'avanzado' && r.duracion_minutos <= 40 && !usados.has(r.codigo)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const r = ops.length ? ops[semana % ops.length] : null; if (r) usados.add(r.codigo); return r;
+  };
+  S.perfil.diasMeta = prog.dias; S.perfil.diasMinimo = prog.dias - 1;
+  for (const n of DIAS_ORDEN) asignarDia(n, '', n === 1 ? 'Descanso' : 'Caminata opcional');
+  DIAS_PROGRAMA[prog.dias].forEach((n, i) => { const r = elegir(prog.filtros[i]); asignarDia(n, r ? r.codigo : '', r ? '' : 'Caminata 30 min'); });
+  S.perfil.programa = { id: prog.id, inicio: claveFecha() };
+  S.perfil.planDesde = claveFecha();
+}
+
+function tarjetaPrograma() {
+  const prog = programaActivo();
+  if (!prog) return `<button class="tarjeta fila" style="text-align:left" data-a="abrir-programas">
+    <div class="icono-caja" style="background:linear-gradient(135deg,#9B5CFF,#FF4F8B)">🗓️</div>
+    <div class="crece"><div class="negrita">Programas de 4, 8 y 12 semanas</div><div class="peq suave">Un plan que sube poco a poco: más series, más repeticiones y semanas suaves.</div></div><span class="tenue">›</span></button>`;
+  const sem = semanaPrograma(), p = S.perfil.programa;
+  if (sem > prog.semanas) {
+    if (!p.completado) { p.completado = true; S.perfil.programasHechos = (S.perfil.programasHechos || 0) + 1; setTimeout(guardar, 0); }
+    return `<div class="portada" style="background:linear-gradient(135deg,#22C47A,#2F8CFF)">
+      <div class="peq negrita" style="opacity:.9">🎉 Programa completado</div>
+      <div style="font-size:20px;font-weight:800;margin:4px 0">${prog.icono} ${esc(prog.nombre)} · ${prog.semanas} semanas</div>
+      <div class="fila" style="margin-top:8px"><button class="boton blanco" data-a="programa-empezar" data-id="${prog.id}">🔁 Repetir</button>
+      <button class="boton" style="background:rgba(255,255,255,.2);box-shadow:none" data-a="abrir-programas">Elegir otro</button></div></div>`;
+  }
+  return `<div class="portada" style="background:linear-gradient(135deg,#9B5CFF,#FF4F8B)">
+    <div class="fila entre"><span class="peq negrita" style="opacity:.9">🗓️ Tu programa</span><button class="peq negrita" style="color:#fff" data-a="abrir-programas">Ver programas</button></div>
+    <div style="font-size:20px;font-weight:800;margin:4px 0">${prog.icono} ${esc(prog.nombre)} · ${prog.semanas} semanas</div>
+    <div class="fila entre peq negrita"><span>Semana ${sem} de ${prog.semanas}</span><span>${Math.round((sem - 1) / prog.semanas * 100)} %</span></div>
+    <div style="height:8px;border-radius:8px;background:rgba(255,255,255,.3);margin-top:6px"><div style="height:8px;border-radius:8px;background:#fff;width:${Math.max(4, (sem - 1) / prog.semanas * 100)}%"></div></div>
+    <div class="peq" style="margin-top:10px;opacity:.95">Esta semana: ${textoSemana(sem)} · ${prog.dias} días</div></div>`;
+}
+
+VISTAS_EXTRA.programas = function () {
+  const activo = programaActivo();
+  return cabecera('Programas', 'Listo') + `<div class="hoja-cuerpo pila">
+    <div class="peq suave">Al empezar, la app arma tu plan semanal con rutinas del programa y cada semana las sube poco a poco. Tu plan actual se reemplaza.</div>
+    ${PROGRAMAS.map((p) => `<div class="tarjeta pila" style="gap:8px">
+      <div class="fila entre"><span class="negrita" style="font-size:17px">${p.icono} ${esc(p.nombre)}</span><span class="chip">${p.semanas} semanas</span></div>
+      <div class="peq suave">${esc(p.desc)} ${p.dias} días por semana.</div>
+      <div class="mini suave">Semanas: base → +1 serie → +1 serie y +2 reps → suave, y vuelve a empezar un poco más arriba.</div>
+      ${activo && activo.id === p.id ? '<div class="peq negrita" style="color:var(--verde)">✓ Lo estás haciendo · semana ' + semanaPrograma() + '</div>'
+        : `<button class="boton" style="background:linear-gradient(135deg,#9B5CFF,#FF4F8B)" data-a="programa-empezar" data-id="${p.id}">Empezar</button>`}
+    </div>`).join('')}
+    ${activo ? '<button class="boton peligro" data-a="programa-dejar">Dejar el programa</button>' : ''}
+  </div>`;
+};
+
 // ───────────────────────── Plan semanal ─────────────────────────
 
 const diaPlan = (n) => S.plan.find((d) => d.diaSemana === n);
@@ -427,6 +511,7 @@ window.pantallaEntrenar = function () {
   return `<div class="pantalla pila">
     <div class="titulo-grande">Entrenar</div>
     ${tarjetaPlan()}
+    ${tarjetaPrograma()}
     <div class="subtitulo" style="margin-top:8px">Rutinas</div>
     <input type="search" id="buscar-rutina" placeholder="Buscar: glúteo medio, 20 min, banda…" value="${esc(filtros.texto)}" autocomplete="off">
     <div class="chips" style="flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px">
@@ -550,7 +635,13 @@ let candado = null;  // pantalla siempre encendida
 
 function iniciarSesion(r) {
   avisos.desbloquear();
-  SES = { r: JSON.parse(JSON.stringify(r)), i: 0, records: {}, nuevoRecord: '', cambiando: false, alts: [], serie: 1, fase: 'trabajando', restantes: 0, total: 0, entrenados: 0, pausado: false, hechas: [], completadas: 0,
+  r = JSON.parse(JSON.stringify(r));
+  const prog = programaActivo();
+  if (prog && !r.corta && S.plan.some((d) => d.codigoRutina === r.codigo)) {
+    const sem = semanaPrograma();
+    r = ajustarSemana(r, sem); r.nombre += ' · Sem ' + sem;
+  }
+  SES = { r, i: 0, records: {}, nuevoRecord: '', cambiando: false, alts: [], serie: 1, fase: 'trabajando', restantes: 0, total: 0, entrenados: 0, pausado: false, hechas: [], completadas: 0,
     kg: 0, reps: 0, ultimo: Date.now(), guardado: false };
   prepararTrabajo();
   anunciar(true);
@@ -840,6 +931,17 @@ Object.assign(acciones, {
   'f-objetivo': (b) => { filtros.objetivo = b.dataset.v; pintar(); },
   'f-duracion': (b) => { filtros.duracion = Number(b.dataset.v); pintar(); },
   'abrir-plan': () => abrir({ tipo: 'plan' }),
+  'abrir-programas': () => abrir({ tipo: 'programas' }),
+  'programa-empezar': async (b) => {
+    const p = PROGRAMAS.find((x) => x.id === b.dataset.id);
+    if (!p) return;
+    if ((S.plan.length || S.perfil.programa) && !(await preguntar(`¿Empezar «${p.nombre}»? Tu plan semanal se reemplaza por el del programa.`, 'Empezar'))) return;
+    empezarPrograma(p); guardar(); cerrarTodo(); ui.tab = 'entrenar'; pintar(); aviso(`${p.icono} ¡Empezaste ${p.nombre}!`);
+  },
+  'programa-dejar': async () => {
+    if (!(await preguntar('¿Dejar el programa? Tu plan semanal se queda como está.', 'Dejar'))) return;
+    S.perfil.programa = null; guardar(); cerrarTodo(); pintar();
+  },
   'dias-meta': (b) => {
     S.perfil.diasMeta = Number(b.dataset.n);
     if (S.perfil.diasMinimo > S.perfil.diasMeta) S.perfil.diasMinimo = S.perfil.diasMeta;

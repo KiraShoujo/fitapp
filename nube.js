@@ -136,19 +136,50 @@ async function sync(manual=false){
    if(!next.perfil||!next.dias||!almacen.set(CLAVE,JSON.stringify(next)))throw Error('No se pudo guardar la copia local.')
    S=next;cacheTodos=null;cfg.h=huellas(S);pintar()
   }
-  if(S.perfil && !pull && same && (manual || cfg.day!==claveFecha() || cfg.summaryVersion!==2))push=true
+  if(S.perfil && !pull && same && (manual || cfg.day!==claveFecha() || cfg.summaryVersion!==3))push=true
   if(push){
    const enviar=JSON.stringify(data())
    const result=await api('/diario',{rev:remote.rev,datos:JSON.parse(enviar),resumen:summary()})
-   cfg.summaryVersion=2;cfg.rev=result.rev;cfg.dirty=enviar!==JSON.stringify(data())
+   cfg.summaryVersion=3;cfg.rev=result.rev;cfg.dirty=enviar!==JSON.stringify(data())
   }else{cfg.rev=remote.rev;cfg.dirty=false}
   if(mezcla)aviso('Cambios de tus dos equipos combinados')
   if(!cfg.h)cfg.h=huellas(S)
   if(!cfg.dirty)guardarBase()
   conflict=false;cfg.day=claveFecha();persist()
+  await traerSalud().catch(()=>{})
   status((cfg.dirty?'Pendiente':'Sincronizado')+' · '+new Date().toLocaleTimeString('es')+(cfg.ia?' · IA activa':' · IA sin configurar'))
  }catch(e){status('Sin sincronizar · '+(e instanceof TypeError?'Revisa la conexión y la URL.':e.message))}
  finally{busy=false}
+}
+// 1.9 · Datos de Salud del iPhone que manda tu Atajo (pasos, sueño, calorías activas, minutos, peso).
+let ultimaSalud=0,saludHoy=null
+async function traerSalud(){
+ if(!cfg||Date.now()-ultimaSalud<120000)return
+ ultimaSalud=Date.now()
+ const hoy=claveFecha(),r=await api('/salud?desde='+sumarDias(hoy,-14))
+ let cambio=false
+ for(const s of r.dias||[]){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s.fecha)||s.fecha>hoy)continue
+  const d=dia(s.fecha,true),antes=JSON.stringify(d)
+  d.salud={pasos:s.pasos??null,activa:s.activa??null,ejercicio:s.ejercicio??null,sueno:s.sueno??null,peso:s.peso??null,hora:s.hora||0}
+  if(s.pasos!=null)d.pasos=s.pasos
+  if(s.sueno!=null&&(!d.horasSueno||d._suenoSalud)){d.horasSueno=Math.round(s.sueno*10)/10;d._suenoSalud=true}
+  if(s.peso!=null&&!d.pesoKg){d.pesoKg=s.peso;if(s.fecha===hoy){S.perfil.pesoActualKg=s.peso;if(typeof aplicarMetas==='function')aplicarMetas()}}
+  if(JSON.stringify(d)!==antes)cambio=true
+  if(s.fecha===hoy)saludHoy=s
+ }
+ if(cambio){guardar();pintar()}
+}
+window.tarjetaSalud=()=>{
+ if(!cfg)return ''
+ const d=dia(claveFecha()),s=d&&d.salud
+ return `<div class="tarjeta pila" style="gap:8px"><div class="fila entre"><h3 style="margin:0">❤️ Salud del iPhone</h3>
+ <span class="mini negrita" style="color:${s?'#1E7B4F':'var(--suave)'}">${s&&s.hora?'✓ '+new Date(s.hora).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}):'Sin datos hoy'}</span></div>
+ ${s?`<div class="cuadricula">${[['👟 Pasos',s.pasos!=null?fmt(s.pasos):'—'],['😴 Sueño',s.sueno!=null?fmt(s.sueno)+' h':'—'],['🔥 Activa',s.activa!=null?r0(s.activa)+' kcal':'—'],['⚖️ Peso',s.peso!=null?fmt(s.peso)+' kg':'—']].map(([a,b])=>`<div class="mini-tarjeta"><span class="mini suave">${a}</span><span class="negrita">${b}</span></div>`).join('')}</div>`:''}
+ <div class="peq suave">Un Atajo de Apple lee tus datos de Salud y los manda a tu nube; FitApp los pone solos en Hoy. Las calorías activas se muestran, pero no cambian tu meta (así no se cuentan dos veces).</div>
+ <details><summary class="peq negrita" style="color:var(--violeta)">Datos para armar el Atajo</summary>
+ <div class="mini suave" style="margin-top:6px;line-height:1.5">Dirección: <b>${esc(cfg.url)}/salud</b><br>Método: <b>POST</b> · Cuerpo: <b>JSON</b><br>Encabezado: <b>Authorization</b> = <b>Bearer</b> + tu FIT_KEY<br>Campos: <b>pasos</b>, <b>sueno</b> (horas), <b>activa</b> (kcal), <b>ejercicio</b> (min), <b>peso</b> (kg). Todos opcionales.</div></details>
+ </div>`
 }
 window.alGuardarNube=()=>{
  if(!cfg)return
