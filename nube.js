@@ -70,7 +70,23 @@ function summary(){
  const meta=d?.metaDelDia>0?d.metaDelDia:m.calorias
  return {fecha,kcal:r0(meta+quemadas(d)-t.calorias),agua:d?.aguaMl||0,rutina:tituloDia(diaPlan(hoyNumero())),
  macros:[[num(t.proteina),num(m.proteinaG)],[num(t.carbohidratos),num(m.carbohidratosG)],[num(t.grasa),num(m.grasaG)]],
- ejercicio:ses.length>0||num(d?.caloriasEntrenamiento)>0,min:ses.reduce((a,s)=>a+num(s.minutos),0),gasto:num(d?.caloriasEntrenamiento),consumo:r0(t.calorias)}
+ ejercicio:ses.length>0||num(d?.caloriasEntrenamiento)>0,min:ses.reduce((a,s)=>a+num(s.minutos),0),gasto:num(d?.caloriasEntrenamiento),consumo:r0(t.calorias),x:extraWidget(fecha,d,m,meta)}
+}
+// 1.8.1 · Datos extra para el widget de Scriptable (sueño, peso, racha, semana, comidas, récords, nivel).
+function extraWidget(fecha,d,m,meta){
+ try{
+  const num=v=>Number.isFinite(Number(v))?Number(v):0
+  let racha=0
+  for(let i=0;i<366;i++){const x=dia(sumarDias(fecha,-i));if(x&&x.entradas.length)racha++;else if(i>0)break}
+  const mes=fecha.slice(0,7),delMes=S.sesiones.filter(s=>claveFecha(new Date(s.fecha)).slice(0,7)===mes)
+  const comidas={};for(const t of TIPOS)comidas[t.id]=!!(d&&d.entradas.some(e=>e.tipo===t.id))
+  const semana=typeof diasMeta==='function'?{hechos:hechosSemana(),meta:diasMeta(),minimo:diasMinimo(),dias:DIAS_ORDEN.map(n=>estadoDia(n))}:null
+  const hoyPlan=typeof diaPlan==='function'?diaPlan(hoyNumero()):null
+  return {nombre:String(S.perfil.nombre||'').slice(0,20),meta:r0(meta),aguaMeta:num(m.aguaMl),sueno:num(d?.horasSueno),
+   peso:num(d?.pesoKg||S.perfil.pesoActualKg),energia:num(d?.sensaciones?.energia),racha,comidas,semana,
+   descanso:typeof esDescanso==='function'?(esDescanso(hoyPlan)||esOpcional(hoyPlan)):false,
+   records:delMes.reduce((a,s)=>a+num(s.records),0),entrenosMes:new Set(delMes.map(s=>claveFecha(new Date(s.fecha)))).size,total:S.sesiones.length}
+ }catch(e){return null}
 }
 async function api(path,body){
  if(!cfg)throw Error('Conecta la nube en Perfil.')

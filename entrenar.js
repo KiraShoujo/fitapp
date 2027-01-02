@@ -26,7 +26,7 @@ const NIVELES = { principiante: 'Principiante', intermedio: 'Intermedio', avanza
 const DIAS_ORDEN = [2, 3, 4, 5, 6, 7, 1];   // lunes primero (1 = domingo)
 const NOMBRE_DIA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const CORTO_DIA = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
-const ACTIVIDADES_LIBRES = ['Descanso', 'Caminata 30 min', 'Cardio suave o escaleras 20 min', 'Estiramientos 15 min'];
+const ACTIVIDADES_LIBRES = ['Descanso', 'Caminata opcional', 'Caminata 30 min', 'Cardio suave o escaleras 20 min', 'Estiramientos 15 min'];
 
 const filtros = { objetivo: '', zona: '', categoria: '', duracion: 0, texto: '' };
 
@@ -292,11 +292,12 @@ const avisos = {
 // ───────────────────────── Pesos por serie ─────────────────────────
 
 function usaCarga(r, ej) {
-  if (r.categoria === 'mancuernas' || r.categoria === 'barra') return true;
+  const cat = ej._categoria || r.categoria;
+  if (cat === 'mancuernas' || cat === 'barra') return true;
   const n = normalizar(ej.nombre);
   return /mancuerna|barra|kettlebell|pesa|disco/.test(n) && !/barra fija|dominada/.test(n);
 }
-const pasoKg = (r, ej) => (r.categoria === 'barra' || normalizar(ej.nombre).includes('barra') ? 2.5 : 1);
+const pasoKg = (r, ej) => ((ej._categoria || r.categoria) === 'barra' || normalizar(ej.nombre).includes('barra') ? 2.5 : 1);
 
 function ultimaVez(nombre) {
   const lista = S.series.filter((s) => s.ejercicio === nombre);
@@ -310,10 +311,62 @@ function cumplioTodo(ej) {
   return s.length >= ej.series && s.every((x) => x.repeticiones >= Math.max(x.repeticionesMeta, 1));
 }
 
+// ───────────────────────── Versión corta, cambiar ejercicio y récords ─────────────────────────
+
+const segundosEj = (e) => e.series * ((e.duracion_segundos > 0 ? e.duracion_segundos : e.repeticiones * 3) + e.descanso_segundos);
+const segundosRutina = (r) => r.ejercicios.reduce((a, e) => a + segundosEj(e), 0) || 1;
+
+/** La misma rutina en unos 15 minutos: máximo 2 series, descansos de 30 s y menos ejercicios si hace falta. */
+function versionCorta(r, minutos = 15) {
+  const c = JSON.parse(JSON.stringify(r)), base = segundosRutina(r);
+  const estimar = () => Math.max(5, Math.round(r.duracion_minutos * segundosRutina(c) / base));
+  for (const e of c.ejercicios) { e.series = Math.min(e.series, 2); e.descanso_segundos = Math.min(e.descanso_segundos, 30); }
+  while (c.ejercicios.length > 3 && estimar() > minutos) c.ejercicios.pop();
+  c.duracion_minutos = estimar();
+  c.nombre = r.nombre + ' · express';
+  c.corta = true;
+  return c;
+}
+
+const VACIAS_GRUPO = new Set(['y', 'e', 'de', 'del', 'la', 'el', 'los', 'las', 'parte', 'trasera']);
+const palabrasGrupo = (g) => normalizar(g || '').split(/[^a-z]+/).filter((w) => w && !VACIAS_GRUPO.has(w)).map((w) => w.replace(/s$/, ''));
+
+/** Ejercicios de la app que trabajan el mismo músculo (los más parecidos primero). */
+function alternativas(e) {
+  const mias = palabrasGrupo(e.grupo_muscular), vistos = new Set([normalizar(e.nombre)]), lista = [];
+  for (const r of RUTINAS) for (const x of r.ejercicios) {
+    const k = normalizar(x.nombre);
+    if (vistos.has(k)) continue;
+    const suyas = palabrasGrupo(x.grupo_muscular), comunes = suyas.filter((w) => mias.includes(w)).length;
+    if (!comunes) continue;
+    vistos.add(k);
+    lista.push({ x, r, puntos: comunes / new Set([...mias, ...suyas]).size + ((x.duracion_segundos > 0) === (e.duracion_segundos > 0) ? 0.2 : 0) });
+  }
+  return lista.sort((a, b) => b.puntos - a.puntos || a.x.nombre.localeCompare(b.x.nombre)).slice(0, 6);
+}
+
+/** Si esta serie supera lo mejor que habías hecho en ese ejercicio, devuelve el texto del récord. */
+function recordDe(h, antes) {
+  const prev = antes.filter((s) => s.ejercicio === h.ejercicio);
+  if (!prev.length) return '';
+  const maxKg = Math.max(...prev.map((s) => s.kg || 0)), kg = h.kg || 0;
+  if (kg > 0 && kg > maxKg) return `${h.ejercicio} · ${fmt(kg)} kg × ${h.repeticiones} (antes ${fmt(maxKg)} kg)`;
+  if (kg === maxKg) {
+    const maxR = Math.max(...prev.filter((s) => (s.kg || 0) === maxKg).map((s) => s.repeticiones));
+    if (h.repeticiones > maxR) return `${h.ejercicio} · ${kg > 0 ? fmt(kg) + ' kg × ' : ''}${h.repeticiones} reps (antes ${maxR})`;
+  }
+  return '';
+}
+
 // ───────────────────────── Plan semanal ─────────────────────────
 
 const diaPlan = (n) => S.plan.find((d) => d.diaSemana === n);
 const esDescanso = (d) => !d || (!d.codigoRutina && d.actividad === 'Descanso');
+const esOpcional = (d) => !!d && !d.codigoRutina && /opcional/i.test(d.actividad || '');
+const diasMeta = () => S.perfil.diasMeta || DIAS_ORDEN.filter((n) => !esDescanso(diaPlan(n)) && !esOpcional(diaPlan(n))).length || 4;
+const diasMinimo = () => Math.min(S.perfil.diasMinimo || Math.max(diasMeta() - 1, 1), diasMeta());
+/** Días de esta semana (lunes a domingo) con algún entrenamiento guardado. */
+function hechosSemana() { return DIAS_ORDEN.filter((n) => hechoEn(fechaDelDia(n))).length; }
 const tituloDia = (d) => (d && d.codigoRutina && rutina(d.codigoRutina) ? rutina(d.codigoRutina).nombre : d ? d.actividad : 'Sin plan');
 const hoyNumero = () => new Date().getDay() + 1;
 
@@ -328,11 +381,13 @@ function estadoDia(n) {
   const k = fechaDelDia(n), d = diaPlan(n), hoy = claveFecha();
   if (hechoEn(k)) return 'hecho';
   if (esDescanso(d)) return 'descanso';
+  if (esOpcional(d)) return k >= hoy ? 'futuro' : 'opcional';
+  if (S.perfil.planDesde && k < S.perfil.planDesde) return k >= hoy ? 'futuro' : 'antes';
   if (k > hoy) return 'futuro';
   if (k === hoy) return 'pendiente';
   return 'fallado';
 }
-const ICONO_ESTADO = { hecho: '✅', pendiente: '⏳', fallado: '❌', descanso: '😴', futuro: '⚪️' };
+const ICONO_ESTADO = { hecho: '✅', pendiente: '⏳', fallado: '❌', descanso: '😴', futuro: '⚪️', opcional: '🚶‍♀️', antes: '·' };
 
 function asignarDia(n, codigoRutina, actividad) {
   let d = diaPlan(n);
@@ -353,9 +408,16 @@ function crearPlanSugerido() {
   const completo = elegir((r) => r.zonas.includes('cuerpo_completo') || r.objetivo === 'bajar_peso');
   const resistencia = elegir((r) => r.objetivo === 'resistencia' || r.categoria === 'bajo_impacto');
   const movilidad = elegir((r) => r.objetivo === 'movilidad');
-  const plan = [[2, gluteo, 'Caminata 30 min'], [3, null, 'Caminata 30 min'], [4, piernas, 'Caminata 30 min'],
-    [5, movilidad, 'Estiramientos 15 min'], [6, completo, 'Caminata 30 min'], [7, resistencia, 'Cardio suave o escaleras 20 min'], [1, null, 'Descanso']];
-  for (const [n, r, alt] of plan) asignarDia(n, r ? r.codigo : '', alt);
+  // Qué día toca qué, según cuántos días quieres entrenar (2 = lunes … 7 = sábado, 1 = domingo).
+  const reparto = {
+    2: [[3, gluteo], [6, completo]],
+    3: [[2, gluteo], [4, piernas], [6, completo]],
+    4: [[2, gluteo], [3, resistencia], [5, piernas], [7, completo]],
+    5: [[2, gluteo], [3, resistencia], [4, piernas], [6, completo], [7, movilidad]],
+    6: [[2, gluteo], [3, resistencia], [4, piernas], [5, movilidad], [6, completo], [7, resistencia]]
+  }[clamp(diasMeta(), 2, 6)];
+  for (const n of DIAS_ORDEN) asignarDia(n, '', n === 1 ? 'Descanso' : 'Caminata opcional');
+  for (const [n, r] of reparto) asignarDia(n, r ? r.codigo : '', r ? '' : 'Caminata 30 min');
 }
 
 // ───────────────────────── Pantalla Entrenar ─────────────────────────
@@ -429,20 +491,20 @@ function tarjetaPlan() {
   }
   const hoy = diaPlan(hoyNumero()), r = hoy && hoy.codigoRutina ? rutina(hoy.codigoRutina) : null;
   const hecho = hechoEn(claveFecha());
-  const activos = DIAS_ORDEN.filter((n) => !esDescanso(diaPlan(n)));
-  const cumplidos = activos.filter((n) => estadoDia(n) === 'hecho').length;
+  const cumplidos = hechosSemana(), meta = diasMeta(), minimo = diasMinimo();
   const ayerN = ((hoyNumero() + 5) % 7) + 1, ayer = diaPlan(ayerN);
-  const avisoAyer = !esDescanso(ayer) && !hechoEn(sumarDias(claveFecha(), -1)) ? `Ayer te tocaba «${esc(tituloDia(ayer))}». No pasa nada: hazla hoy o sigue con el plan.` : '';
+  const avisoAyer = !esDescanso(ayer) && !esOpcional(ayer) && !(S.perfil.planDesde && sumarDias(claveFecha(), -1) < S.perfil.planDesde) && !hechoEn(sumarDias(claveFecha(), -1)) ? `Ayer te tocaba «${esc(tituloDia(ayer))}». No pasa nada: hazla hoy o sigue con el plan.` : '';
   return `<div class="portada" style="background:linear-gradient(135deg,#2F8CFF,#9B5CFF)">
     <div class="fila entre"><span class="peq negrita" style="opacity:.9">📅 Hoy toca</span><button class="peq negrita" style="color:#fff" data-a="abrir-plan">Editar plan</button></div>
     <div style="font-size:22px;font-weight:800;margin:6px 0 10px">${esc(tituloDia(hoy))}</div>
     ${hecho ? '<div class="negrita">✅ ¡Hecho por hoy!</div>'
-      : r ? `<button class="boton blanco" data-a="abrir-rutina" data-codigo="${r.codigo}">▶ Empezar · ${r.duracion_minutos} min</button>`
+      : r ? `<button class="boton blanco" data-a="abrir-rutina" data-codigo="${r.codigo}">▶ Empezar · ${r.duracion_minutos} min</button>
+        ${r.duracion_minutos > 15 ? `<button class="boton" style="margin-top:8px;background:rgba(255,255,255,.2);box-shadow:none" data-a="empezar-corta" data-codigo="${r.codigo}">⏱️ Tengo poco tiempo · ${versionCorta(r).duracion_minutos} min</button>` : ''}`
         : !esDescanso(hoy) ? '<button class="boton blanco" data-a="abrir-actividad">＋ Registrar actividad</button>' : '<div class="peq">Día de descanso: recupérate 😴</div>'}
     <div class="fila" style="margin-top:14px;justify-content:space-between">${DIAS_ORDEN.map((n) =>
       `<div class="centro" style="flex:1"><div class="mini negrita" style="opacity:${n === hoyNumero() ? 1 : 0.75}">${CORTO_DIA[n - 1]}</div>
         <div style="margin-top:4px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.92);display:inline-flex;align-items:center;justify-content:center;font-size:16px">${ICONO_ESTADO[estadoDia(n)]}</div></div>`).join('')}</div>
-    <div class="peq negrita" style="margin-top:10px;opacity:.92">Esta semana: ${cumplidos} de ${activos.length} días cumplidos</div>
+    <div class="peq negrita" style="margin-top:10px;opacity:.92">Esta semana: ${cumplidos} de ${meta} días · mínimo ${minimo} ${cumplidos >= meta ? '🎉' : cumplidos >= minimo ? '✓' : ''}</div>
     ${avisoAyer ? `<div class="peq" style="margin-top:10px;padding:10px;border-radius:12px;background:rgba(255,255,255,.18)">💬 ${avisoAyer}</div>` : ''}
   </div>`;
 }
@@ -461,6 +523,7 @@ VISTAS_EXTRA.rutina = function (h) {
         <div class="macro"><div class="mini">Quemarás ≈</div><b>${kcalEstimadas(r, peso)}</b> <span class="mini">kcal</span></div></div>
     </div>
     <button class="boton" style="background:${c.g}" data-a="empezar-rutina" data-codigo="${r.codigo}">▶ Empezar rutina</button>
+    ${r.duracion_minutos > 15 ? `<button class="boton secundario" data-a="empezar-corta" data-codigo="${r.codigo}">⏱️ Tengo poco tiempo · ${versionCorta(r).duracion_minutos} min</button>` : ''}
     <div class="subtitulo">Ejercicios</div>
     ${r.ejercicios.map((e, i) => {
       const patron = patronPara(e.nombre), u = ultimaVez(e.nombre);
@@ -487,7 +550,7 @@ let candado = null;  // pantalla siempre encendida
 
 function iniciarSesion(r) {
   avisos.desbloquear();
-  SES = { r, i: 0, serie: 1, fase: 'trabajando', restantes: 0, total: 0, entrenados: 0, pausado: false, hechas: [], completadas: 0,
+  SES = { r: JSON.parse(JSON.stringify(r)), i: 0, records: {}, nuevoRecord: '', cambiando: false, alts: [], serie: 1, fase: 'trabajando', restantes: 0, total: 0, entrenados: 0, pausado: false, hechas: [], completadas: 0,
     kg: 0, reps: 0, ultimo: Date.now(), guardado: false };
   prepararTrabajo();
   anunciar(true);
@@ -554,7 +617,10 @@ function completarSerie() {
   if (!e || SES.fase !== 'trabajando') return;
   SES.completadas++;
   if (!(e.duracion_segundos > 0)) {
-    SES.hechas.push({ ejercicio: e.nombre, serie: SES.serie, kg: usaCarga(SES.r, e) ? SES.kg : 0, repeticiones: SES.reps, repeticionesMeta: e.repeticiones });
+    const h = { ejercicio: e.nombre, serie: SES.serie, kg: usaCarga(SES.r, e) ? SES.kg : 0, repeticiones: SES.reps, repeticionesMeta: e.repeticiones };
+    const t = recordDe(h, S.series.concat(SES.hechas));
+    SES.hechas.push(h);
+    if (t) { SES.records[h.ejercicio] = t; SES.nuevoRecord = t; }
   }
   const ultimaSerie = SES.serie >= e.series, ultimoEj = SES.i >= SES.r.ejercicios.length - 1;
   if (ultimaSerie && ultimoEj) return terminarSesion();
@@ -567,6 +633,7 @@ function completarSerie() {
 
 function terminarDescanso() {
   const e = ejActual();
+  SES.nuevoRecord = '';
   if (SES.serie >= e.series) { SES.i++; SES.serie = 1; } else SES.serie++;
   if (!ejActual()) return terminarSesion();
   SES.fase = 'trabajando';
@@ -600,7 +667,7 @@ function guardarSesion() {
   const ahora = iso(new Date()), kcal = kcalSesion();
   for (const h of SES.hechas) S.series.push(Object.assign({ fecha: ahora, codigoRutina: SES.r.codigo }, h));
   S.sesiones.push({ fecha: ahora, nombre: SES.r.nombre, categoria: catInfo(SES.r.categoria).nombre, minutos: Math.round(minutosSesion()),
-    calorias: kcal, codigoRutina: SES.r.codigo });
+    calorias: kcal, codigoRutina: SES.r.codigo, records: Object.keys(SES.records).length });
   const d = dia(claveFecha(), true);
   d.caloriasEntrenamiento = r1((d.caloriasEntrenamiento || 0) + kcal);
   SES.guardado = true;
@@ -653,17 +720,29 @@ VISTAS_EXTRA.sesion = function () {
       <div class="macros" style="text-align:left"><div class="macro"><div class="mini">Tiempo</div><b>${formatoTiempo(SES.entrenados)}</b></div>
         <div class="macro"><div class="mini">Calorías</div><b>${kcalSesion()}</b> <span class="mini">kcal</span></div>
         <div class="macro"><div class="mini">Series</div><b>${SES.completadas}</b></div></div>
+      ${Object.keys(SES.records).length ? `<div class="pila" style="text-align:left;background:#FFF4D6;color:#6B4A00;padding:12px 14px;border-radius:18px;gap:4px">
+        <div class="negrita">🏆 ${Object.keys(SES.records).length === 1 ? '¡Nuevo récord!' : `¡${Object.keys(SES.records).length} récords nuevos!`}</div>
+        ${Object.values(SES.records).map((t) => `<div class="peq">${esc(t)}</div>`).join('')}</div>` : ''}
       ${SES.hechas.length ? `<div class="peq" style="opacity:.9">${SES.hechas.length} series con peso y repeticiones se guardarán en «Progreso de fuerza».</div>` : ''}
       <button class="boton blanco" data-a="guardar-sesion">💾 Guardar entrenamiento</button>
       <button class="boton" style="background:rgba(255,255,255,.18);box-shadow:none" data-a="descartar-sesion">Salir sin guardar</button></div>`;
   } else if (SES.fase === 'descansando') {
     const sig = siguienteNombre();
     cuerpo = `<div class="pila centro" style="padding-top:10px">
+      ${SES.nuevoRecord ? `<div style="text-align:left;background:#FFF4D6;color:#6B4A00;padding:10px 14px;border-radius:16px"><div class="negrita">🏆 ¡Nuevo récord!</div><div class="peq">${esc(SES.nuevoRecord)}</div></div>` : ''}
       <div style="font-size:15px;font-weight:700;opacity:.9">😮‍💨 DESCANSO</div>${anilloReloj(190)}
       ${sig ? `<div><div class="mini" style="opacity:.85">Sigue</div><div class="negrita" style="font-size:18px">${esc(sig)}</div></div>
         <div style="height:150px"><canvas data-patron="${patronPara(sig)}" data-quieto="0" ${esIsometrico(sig) ? 'data-fija="1"' : ''} style="width:100%;height:100%"></canvas></div>` : ''}
       <div class="fila"><button class="boton" style="background:rgba(255,255,255,.18);box-shadow:none" data-a="mas-descanso">+15 s</button>
         <button class="boton blanco" data-a="saltar-descanso">Saltar descanso ›</button></div></div>`;
+  } else if (SES.cambiando) {
+    cuerpo = `<div class="pila" style="padding-top:6px">
+      <div class="negrita" style="font-size:20px">⇄ Cambiar «${esc(e.nombre)}»</div>
+      <div class="peq" style="opacity:.9">Ejercicios del mismo músculo (${esc(e.grupo_muscular)}). Harás ${e.series} series.</div>
+      ${SES.alts.length ? SES.alts.map((a, i) => { const c2 = catInfo(a.r.categoria); return `<button class="fila" style="text-align:left;background:rgba(255,255,255,.16);color:#fff;padding:12px 14px;border-radius:16px" data-a="elegir-alt" data-i="${i}">
+        <span class="crece"><div class="negrita">${esc(a.x.nombre)}</div><div class="mini" style="opacity:.88">${esc(a.x.grupo_muscular)} · ${c2.icono} ${esc(c2.nombre)} · ${a.x.duracion_segundos > 0 ? a.x.duracion_segundos + ' s' : a.x.repeticiones + ' reps'}</div></span><span>›</span></button>`; }).join('')
+        : '<div class="peq">No encontré otro ejercicio de ese músculo.</div>'}
+      <button class="boton" style="background:rgba(255,255,255,.18);box-shadow:none" data-a="cancelar-cambio">Cancelar</button></div>`;
   } else {
     const porTiempo = e.duracion_segundos > 0, patron = patronPara(e.nombre), carga = usaCarga(r, e);
     const u = ultimaVez(e.nombre), kgAnt = u.length ? Math.max(...u.map((s) => s.kg)) : 0;
@@ -672,7 +751,8 @@ VISTAS_EXTRA.sesion = function () {
       <div style="height:${porTiempo ? 190 : 220}px"><canvas data-patron="${patron}" ${esIsometrico(e.nombre) ? 'data-fija="1"' : ''} data-peso="${carga && patron !== 'dominada' ? 1 : 0}" style="width:100%;height:100%"></canvas></div>
       <div class="centro"><div class="mini negrita" style="opacity:.85">EJERCICIO ${SES.i + 1} DE ${r.ejercicios.length} · ${esc(e.grupo_muscular)}</div>
         <div style="font-size:24px;font-weight:800;margin:4px 0">${esc(e.nombre)}</div>
-        <div class="negrita">Serie ${SES.serie} de ${e.series}</div></div>
+        <div class="negrita">Serie ${SES.serie} de ${e.series}</div>
+        ${SES.serie === 1 ? '<button class="peq negrita" style="margin-top:6px;color:#fff;background:rgba(255,255,255,.2);padding:6px 14px;border-radius:999px" data-a="cambiar-ej">⇄ Cambiar ejercicio</button>' : ''}</div>
       ${porTiempo ? anilloReloj(150) : `<div class="centro" style="font-size:52px;font-weight:800">${e.repeticiones} <span style="font-size:20px">reps</span></div>`}
       <div class="peq" style="opacity:.92;background:rgba(255,255,255,.14);padding:10px 12px;border-radius:14px">${esc(e.instrucciones)}</div>
       ${!porTiempo ? `<div class="pila" style="background:rgba(255,255,255,.15);padding:12px;border-radius:18px;gap:10px">
@@ -703,9 +783,16 @@ VISTAS_EXTRA.plan = function () {
     }
     return html;
   };
+  const meta = diasMeta(), minimo = diasMinimo();
   return cabecera('Plan semanal', 'Listo') + `<div class="hoja-cuerpo pila">
-    <button class="boton" style="background:linear-gradient(135deg,#9B5CFF,#FF4F8B)" data-a="plan-sugerido">🪄 Crear plan sugerido</button>
-    <div class="peq suave">3 días de fuerza (glúteo, piernas y cuerpo completo), caminatas, cardio suave, movilidad y un día de descanso. Cambia cualquier día abajo.</div>
+    <div class="tarjeta pila" style="gap:8px">
+      <div class="negrita">¿Cuántos días por semana quieres entrenar?</div>
+      <div class="chips">${[2, 3, 4, 5, 6].map((n) => `<button class="chip ${meta === n ? 'sel' : ''}" data-a="dias-meta" data-n="${n}">${n}</button>`).join('')}</div>
+      <div class="peq suave">Mínimo que no quiero bajar:</div>
+      <div class="chips">${[1, 2, 3, 4, 5].filter((n) => n <= meta).map((n) => `<button class="chip ${minimo === n ? 'sel' : ''}" data-a="dias-minimo" data-n="${n}">${n}</button>`).join('')}</div>
+    </div>
+    <button class="boton" style="background:linear-gradient(135deg,#9B5CFF,#FF4F8B)" data-a="plan-sugerido">🪄 Crear plan de ${meta} días</button>
+    <div class="peq suave">${meta} días de rutina; los demás, caminata opcional (no cuenta como día fallado) y el domingo descanso. Cambia cualquier día abajo.</div>
     ${DIAS_ORDEN.map((n) => `<div class="tarjeta pila" style="gap:8px">
       <div class="fila entre"><span class="negrita">${NOMBRE_DIA[n - 1]}${n === hoyNumero() ? ' · hoy' : ''}</span><span>${ICONO_ESTADO[estadoDia(n)]}</span></div>
       <select data-plan="${n}">${opciones(n)}</select></div>`).join('')}
@@ -753,15 +840,31 @@ Object.assign(acciones, {
   'f-objetivo': (b) => { filtros.objetivo = b.dataset.v; pintar(); },
   'f-duracion': (b) => { filtros.duracion = Number(b.dataset.v); pintar(); },
   'abrir-plan': () => abrir({ tipo: 'plan' }),
+  'dias-meta': (b) => {
+    S.perfil.diasMeta = Number(b.dataset.n);
+    if (S.perfil.diasMinimo > S.perfil.diasMeta) S.perfil.diasMinimo = S.perfil.diasMeta;
+    guardar(); pintarHoja(); pintar();
+  },
+  'dias-minimo': (b) => { S.perfil.diasMinimo = Number(b.dataset.n); guardar(); pintarHoja(); pintar(); },
+  'empezar-corta': (b) => iniciarSesion(versionCorta(rutina(b.dataset.codigo))),
   'plan-sugerido': async () => {
     if (S.plan.length && !(await preguntar('¿Reemplazar tu plan actual por el sugerido?', 'Reemplazar'))) return;
-    crearPlanSugerido(); guardar(); pintarHoja(); pintar(); aviso('Plan creado');
+    crearPlanSugerido(); S.perfil.planDesde = claveFecha(); guardar(); pintarHoja(); pintar(); aviso('Plan creado');
   },
   'borrar-plan': async () => { if (!(await preguntar('¿Borrar el plan semanal?', 'Borrar'))) return; S.plan = []; guardar(); pintarHoja(); pintar(); },
   'abrir-fuerza': (b) => abrir({ tipo: 'fuerza', nombre: b.dataset.nombre }),
 
   // Sesión
   'serie-hecha': () => completarSerie(),
+  'cambiar-ej': () => { SES.alts = alternativas(ejActual()); SES.pausaAntes = SES.pausado; SES.pausado = true; SES.cambiando = true; pintarHoja(); },
+  'cancelar-cambio': () => { SES.cambiando = false; SES.pausado = SES.pausaAntes; pintarHoja(); },
+  'elegir-alt': (b) => {
+    const a = SES.alts[Number(b.dataset.i)], orig = ejActual();
+    if (!a) return;
+    SES.r.ejercicios[SES.i] = Object.assign(JSON.parse(JSON.stringify(a.x)), { series: orig.series, _categoria: a.r.categoria });
+    SES.cambiando = false; SES.pausado = SES.pausaAntes; SES.serie = 1; SES.fase = 'trabajando';
+    prepararTrabajo(); anunciar(false); pintarHoja(); aviso('Ejercicio cambiado');
+  },
   'saltar-descanso': () => { if (SES && SES.fase === 'descansando') terminarDescanso(); },
   'mas-descanso': () => { SES.restantes += 15; SES.total += 15; actualizarReloj(); },
   'saltar-ej': async () => { if (await preguntar('¿Saltar este ejercicio?', 'Saltar')) saltarEjercicio(); },

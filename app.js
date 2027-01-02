@@ -544,6 +544,7 @@ function pantallaHoy() {
       <div class="mini suave">${sesionesDe(k).length ? sesionesDe(k).map((s) => esc(s.nombre)).join(', ') : 'Nada registrado'}</div>
       <button class="boton chico" data-a="abrir-actividad">Registrar actividad</button></div>
   </div>`;
+  if (window.tarjetaSensaciones) html += tarjetaSensaciones(k);
   return html + '</div>';
 }
 
@@ -644,7 +645,7 @@ function pantallaPerfil() {
       <div class="peq suave">En Safari toca <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Se abre a pantalla completa y funciona sin internet.</div>
     </div>`}
     <button class="boton peligro" data-a="borrar-todo">${EN_CLAUDE ? 'Borrar todos mis datos (también de la nube)' : 'Borrar todos mis datos de este teléfono'}</button>
-    <div class="mini tenue centro">FitApp · v1.6.7 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
+    <div class="mini tenue centro">FitApp · v1.8.1 beta ${EN_CLAUDE ? '· versión Claude, con sincronización e IA' : '· nube opcional'}</div>
   </div>`;
 }
 
@@ -947,7 +948,7 @@ function crearRespaldo() {
   const registros = Object.entries(S.dias).map(([k, d]) => ({
     fecha: iso(fechaDeClave(k)), pesoKg: d.pesoKg ?? null, aguaMl: r0(d.aguaMl), pasos: r0(d.pasos),
     caloriasActivas: Number(d.caloriasActivas) || 0, caloriasEntrenamiento: Number(d.caloriasEntrenamiento) || 0,
-    horasSueno: Number(d.horasSueno) || 0, metaDelDia: r0(d.metaDelDia), notas: d.notas || '',
+    horasSueno: Number(d.horasSueno) || 0, metaDelDia: r0(d.metaDelDia), notas: d.notas || '', sensaciones: d.sensaciones || null,
     entradas: d.entradas.map((e) => ({ id: e.id, codigoAlimento: e.codigoAlimento || null, nombre: e.nombre, gramos: Number(e.gramos) || 0,
       tipo: e.tipo, fechaHora: e.fechaHora, calorias: Number(e.calorias) || 0, proteina: Number(e.proteina) || 0,
       carbohidratos: Number(e.carbohidratos) || 0, grasa: Number(e.grasa) || 0 }))
@@ -958,7 +959,8 @@ function crearRespaldo() {
       nombre: p.nombre || '', fechaNacimiento: p.fechaNacimiento, sexo: p.sexo, alturaCm: Number(p.alturaCm), pesoActualKg: Number(p.pesoActualKg),
       pesoObjetivoKg: Number(p.pesoObjetivoKg || p.pesoActualKg), nivelActividad: p.nivelActividad, objetivo: p.objetivo,
       metaCaloricaDiaria: m.calorias, metaProteinaG: m.proteinaG, metaCarbohidratosG: m.carbohidratosG, metaGrasaG: m.grasaG,
-      metaAguaMl: m.aguaMl, metaManual: r0(p.metaManual), fechaCreacion: p.fechaCreacion || iso(new Date())
+      metaAguaMl: m.aguaMl, metaManual: r0(p.metaManual), fechaCreacion: p.fechaCreacion || iso(new Date()),
+      diasMeta: p.diasMeta || null, diasMinimo: p.diasMinimo || null, planDesde: p.planDesde || null
     } : null,
     registros,
     alimentosPersonalizados: S.alimentosPersonalizados.map((a) => Object.assign({}, a, {
@@ -978,12 +980,14 @@ function leerRespaldo(r) {
     const p = r.perfil;
     nuevo.perfil = { nombre: p.nombre, fechaNacimiento: p.fechaNacimiento, sexo: p.sexo, alturaCm: p.alturaCm,
       pesoActualKg: p.pesoActualKg, pesoObjetivoKg: p.pesoObjetivoKg, nivelActividad: p.nivelActividad, objetivo: p.objetivo,
-      metaManual: p.metaManual || 0, fechaCreacion: p.fechaCreacion };
+      metaManual: p.metaManual || 0, fechaCreacion: p.fechaCreacion,
+      diasMeta: p.diasMeta || null, diasMinimo: p.diasMinimo || null, planDesde: p.planDesde || null };
   }
   for (const d of r.registros) {
     const k = claveFecha(new Date(d.fecha));
     nuevo.dias[k] = { pesoKg: d.pesoKg ?? null, aguaMl: d.aguaMl || 0, pasos: d.pasos || 0, caloriasActivas: d.caloriasActivas || 0,
       caloriasEntrenamiento: d.caloriasEntrenamiento || 0, horasSueno: d.horasSueno || 0, metaDelDia: d.metaDelDia || 0, notas: d.notas || '',
+      ...(d.sensaciones ? { sensaciones: d.sensaciones } : {}),
       entradas: (d.entradas || []).map((e) => Object.assign({ id: uid() }, e)) };
   }
   nuevo.alimentosPersonalizados = (r.alimentosPersonalizados || []).map((a) => {

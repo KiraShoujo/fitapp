@@ -132,10 +132,20 @@ const TIPOS_MEDIDA = [
   { id: 'pesoKg', nombre: 'Peso', u: 'kg', paso: 0.1, min: 30, max: 300, ayuda: 'En ayunas, después de ir al baño.' },
   { id: 'cinturaCm', nombre: 'Cintura', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'A la altura del ombligo, sin apretar.' },
   { id: 'caderaCm', nombre: 'Cadera', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'En la parte más ancha de los glúteos.' },
+  { id: 'bustoCm', nombre: 'Busto', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'En la parte más llena del pecho, sin apretar.', nuevo: true },
+  { id: 'abdomenBajoCm', nombre: 'Abdomen bajo', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'Unos 5 cm debajo del ombligo.', nuevo: true },
   { id: 'brazoCm', nombre: 'Brazo', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'A mitad del brazo, relajado.' },
   { id: 'musloCm', nombre: 'Muslo', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'En la parte más ancha del muslo.' },
+  { id: 'pantorrillaCm', nombre: 'Pantorrilla', u: 'cm', paso: 0.5, min: 10, max: 150, ayuda: 'En la parte más ancha, de pie.', nuevo: true },
   { id: 'cuelloCm', nombre: 'Cuello', u: 'cm', paso: 0.5, min: 10, max: 250, ayuda: 'Debajo de la manzana de Adán.' }
 ];
+
+const medidasEscritas = (h) => TIPOS_MEDIDA.filter((t) => { const v = leerNum(h.valores[t.id]); return v != null && v >= t.min && v <= t.max; }).length;
+function textoGuardarMedidas(h) {
+  const n = medidasEscritas(h);
+  return n ? `✓ Guardar ${n} medida${n === 1 ? '' : 's'}` : '✓ Guardar medidas';
+}
+function actualizarBotonMedidas(h) { const b = document.getElementById('btn-medidas'); if (b) b.textContent = textoGuardarMedidas(h); }
 
 function ultimaMedida(tipo) {
   const l = S.medidas.filter((m) => m[tipo] != null).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
@@ -145,7 +155,7 @@ function ultimaMedida(tipo) {
 VISTAS_EXTRA.medidas = function (h) {
   if (!h.valores) {
     h.valores = {};
-    for (const t of TIPOS_MEDIDA) { const v = ultimaMedida(t.id) ?? (t.id === 'pesoKg' ? S.perfil.pesoActualKg : null); h.valores[t.id] = v != null ? fmt(v) : ''; }
+    for (const t of TIPOS_MEDIDA) h.valores[t.id] = '';   // 1.7: empiezan vacías; solo se guarda lo que escribas hoy
     h.sel = h.sel || 'cinturaCm';
   }
   const tipo = TIPOS_MEDIDA.find((t) => t.id === h.sel);
@@ -156,14 +166,14 @@ VISTAS_EXTRA.medidas = function (h) {
   const historial = S.medidas.slice().sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).slice(0, 12);
   return cabecera('Medidas corporales', '‹ Atrás') + `<div class="hoja-cuerpo pila">
     <div class="tarjeta pila">
-      <h3>📏 Medidas de hoy</h3><div class="mini suave">Mídete cada 1–2 semanas, a la misma hora. Usa − y + para ajustar.</div>
-      ${TIPOS_MEDIDA.map((t) => `<div class="pila" style="gap:4px">
-        <div class="fila entre"><span class="negrita">${t.nombre}</span>
+      <h3>📏 Medidas de hoy</h3><div class="mini suave">Solo se guarda lo que escribas hoy. Lo que dejes vacío no cambia. Con − y + partes de tu última medida.</div>
+      ${TIPOS_MEDIDA.map((t) => { const ult = ultimaMedida(t.id) ?? (t.id === 'pesoKg' ? S.perfil.pesoActualKg : null); return `<div class="pila" style="gap:4px">
+        <div class="fila entre"><span><span class="negrita">${t.nombre}</span>${t.nuevo && ult == null ? ' <span class="mini" style="color:var(--violeta);font-weight:700">nuevo</span>' : ''}</span>
           <span class="numerico" style="width:200px"><button class="circulo" data-a="medida-paso" data-t="${t.id}" data-n="${-t.paso}">−</button>
           <input type="text" inputmode="decimal" data-medida="${t.id}" value="${esc(h.valores[t.id])}" placeholder="—" style="padding:9px 6px;font-size:17px">
           <button class="circulo" data-a="medida-paso" data-t="${t.id}" data-n="${t.paso}">+</button></span></div>
-        <div class="mini tenue">${t.ayuda} (${t.u})</div></div>`).join('')}
-      <button class="boton" style="background:linear-gradient(135deg,#2F8CFF,#5B5CE6)" data-a="guardar-medidas">✓ Guardar medidas</button>
+        <div class="mini tenue">${ult != null ? `<b class="suave">Última: ${fmt(ult)} ${t.u}</b> · ` : ''}${t.ayuda}${ult != null ? '' : ` (${t.u})`}</div></div>`; }).join('')}
+      <button class="boton" id="btn-medidas" style="background:linear-gradient(135deg,#2F8CFF,#5B5CE6)" data-a="guardar-medidas">${textoGuardarMedidas(h)}</button>
     </div>
     ${S.medidas.length ? `<div class="tarjeta pila">
       <div class="fila entre"><h3 style="margin:0">📈 Evolución</h3>
@@ -249,10 +259,20 @@ VISTAS_EXTRA.fotos = function (h) {
     <div class="segmentos">${Object.entries(VISTAS_FOTO).map(([k, v]) => `<button class="${h.vista === k ? 'sel' : ''}" data-a="vista-foto" data-v="${k}">${v}</button>`).join('')}</div>
     <div class="tarjeta pila"><h3>📸 Nueva foto de ${VISTAS_FOTO[h.vista].toLowerCase()}</h3>
       <div class="peq suave">Cada 2–4 semanas, misma luz, misma ropa y misma distancia. Las fotos y las medidas muestran el cambio aunque la balanza no se mueva.</div>
-      <label class="boton" style="background:linear-gradient(135deg,#FF4F8B,#9B5CFF)">📷 Tomar o elegir foto<input type="file" accept="image/*" id="foto-progreso" hidden></label>
+      <button class="boton" style="background:linear-gradient(135deg,#FF4F8B,#9B5CFF)" data-a="abrir-camara">📷 Tomar foto con guía</button>
+      <label class="boton secundario">🖼️ Elegir de la galería<input type="file" accept="image/*" id="foto-progreso" hidden></label>
       <div class="mini tenue">🔒 Privadas: se guardan solo en este teléfono (y en tu respaldo si lo eliges).</div></div>
     <div id="fotos-contenido"><div class="vacio peq">Cargando…</div></div></div>`;
 };
+
+/** Último valor de una medida registrado hasta esa fecha (el peso también sale de tus registros diarios). */
+function valorEn(fecha, id) {
+  const k = claveFecha(new Date(fecha));
+  let mejor = null, fechaMejor = '';
+  for (const m of S.medidas) { const km = claveFecha(new Date(m.fecha)); if (m[id] != null && km <= k && km >= fechaMejor) { mejor = m[id]; fechaMejor = km; } }
+  if (id === 'pesoKg') for (const [kd, d] of Object.entries(S.dias)) if (d.pesoKg && kd <= k && kd >= fechaMejor) { mejor = d.pesoKg; fechaMejor = kd; }
+  return mejor;
+}
 
 async function pintarFotos() {
   const h = hojaActual();
@@ -268,10 +288,21 @@ async function pintarFotos() {
     const antes = lista.find((f) => f.id === h.antes) || lista[lista.length - 1], despues = lista.find((f) => f.id === h.despues) || lista[0];
     const sel = (campo, actual) => `<select data-comparar="${campo}" style="padding:8px 30px 8px 10px;font-size:13px">${lista.map((f) => `<option value="${f.id}" ${f.id === actual.id ? 'selected' : ''}>${fecha(f)}</option>`).join('')}</select>`;
     const dias = Math.abs(Math.round((new Date(despues.fecha) - new Date(antes.fecha)) / 864e5));
-    html += `<div class="tarjeta pila"><h3>↔️ Antes y después</h3><div class="cuadricula">
-      <div class="pila" style="gap:6px"><img src="${url(antes)}" style="width:100%;border-radius:14px;object-fit:cover;aspect-ratio:3/4">${sel('antes', antes)}</div>
-      <div class="pila" style="gap:6px"><img src="${url(despues)}" style="width:100%;border-radius:14px;object-fit:cover;aspect-ratio:3/4">${sel('despues', despues)}</div></div>
-      <div class="mini suave">${dias} días de diferencia</div></div>`;
+    const cambio = (id) => { const a = valorEn(antes.fecha, id), b = valorEn(despues.fecha, id); return a != null && b != null ? b - a : null; };
+    const txt = (v, u) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))} ${u}`);
+    const pos = h.corte ?? 50;
+    html += `<div class="tarjeta pila"><h3>↔️ Antes y después</h3>
+      <div class="comparador" id="comparador">
+        <img src="${url(despues)}" alt="Después">
+        <img src="${url(antes)}" alt="Antes" id="comp-antes" style="clip-path:inset(0 ${100 - pos}% 0 0)">
+        <div class="comp-linea" id="comp-linea" style="left:${pos}%"><span>⇆</span></div>
+        <span class="comp-fecha" style="left:10px">${fecha(antes)}</span><span class="comp-fecha" style="right:10px">${fecha(despues)}</span>
+      </div>
+      <div class="mini suave centro">Arrastra la línea para ver el cambio</div>
+      <div class="cuadricula">${sel('antes', antes)}${sel('despues', despues)}</div>
+      <div class="macros" style="margin-top:0"><div class="macro"><div class="mini">Días</div><b>${dias}</b></div>
+        <div class="macro"><div class="mini">Peso</div><b>${txt(cambio('pesoKg'), 'kg')}</b></div>
+        <div class="macro"><div class="mini">Cintura</div><b>${txt(cambio('cinturaCm'), 'cm')}</b></div></div></div>`;
   }
   html += `<div class="subtitulo">Todas (${lista.length})</div>`;
   html += lista.length ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${lista.map((f) => `<div class="pila" style="gap:4px">
@@ -288,8 +319,9 @@ EXTRA_PROGRESO.unshift(function () {
     <div class="icono-caja" style="background:rgba(255,255,255,.22)">${icono}</div>
     <div class="crece"><div class="negrita">${titulo}</div><div class="mini" style="opacity:.92">${detalle}</div></div><span>›</span></button>`;
   return `<div class="pila">
+    ${acceso('abrir-mes', '🌸', `Tu ${nombreMes(claveFecha().slice(0, 7))}`, 'Resumen del mes: entrenos, constancia, medidas y récords', 'linear-gradient(135deg,#FF4F8B,#FF8A3D)')}
     ${acceso('abrir-revision', '✨', 'Revisión semanal', 'Cómo vas y pequeños ajustes', 'linear-gradient(135deg,#9B5CFF,#FF4F8B)')}
-    ${acceso('abrir-medidas', '📏', 'Medidas corporales', 'Cintura, cadera, brazos, muslos, cuello', 'linear-gradient(135deg,#2F8CFF,#5B5CE6)')}
+    ${acceso('abrir-medidas', '📏', 'Medidas corporales', 'Cintura, cadera, busto, brazos, muslos y más', 'linear-gradient(135deg,#2F8CFF,#5B5CE6)')}
     ${acceso('abrir-fotos', '📸', 'Fotos de progreso', 'Antes y después: frente, lado y espalda', 'linear-gradient(135deg,#FF8A3D,#FF4F8B)')}
   </div>`;
 });
@@ -298,26 +330,41 @@ EXTRA_PROGRESO.unshift(function () {
 
 Object.assign(acciones, {
   'abrir-revision': () => abrir({ tipo: 'revision' }),
+  'abrir-mes': () => abrir({ tipo: 'mes', mes: claveFecha().slice(0, 7) }),
+  'mes-paso': (b) => { const h = hojaActual(); h.mes = sumarMes(h.mes, Number(b.dataset.n)); pintarHoja(); },
   'abrir-medidas': () => abrir({ tipo: 'medidas' }),
   'abrir-fotos': () => abrir({ tipo: 'fotos', alPintar: pintarFotos }),
+  'abrir-camara': () => { const h = hojaActual(); abrir({ tipo: 'camara', clase: 'hoja-sesion', vista: h.vista, frontal: true, espera: 10, opacidad: 40, alPintar: conectarCamara }); },
+  'cerrar-camara': () => { apagarCamara(); cerrar(); },
+  'girar-camara': () => { const h = hojaActual(); h.frontal = !h.frontal; apagarCamara(); pintarHoja(); },
+  'espera-camara': (b) => { const h = hojaActual(); h.espera = Number(b.dataset.s); document.querySelectorAll('[data-a="espera-camara"]').forEach((x) => x.classList.toggle('sel', x === b)); },
+  disparar: () => disparar(),
+  sentir: (b) => {
+    const d = dia(b.dataset.k, true), c = b.dataset.c, v = Number(b.dataset.v);
+    d.sensaciones = Object.assign({}, d.sensaciones);
+    if (c === 'periodo') d.sensaciones.periodo = !d.sensaciones.periodo; else d.sensaciones[c] = d.sensaciones[c] === v ? null : v;
+    guardar(); pintar();
+  },
   'medida-paso': (b) => {
     const h = hojaActual(), t = TIPOS_MEDIDA.find((x) => x.id === b.dataset.t);
-    const actual = leerNum(h.valores[t.id]) ?? (t.id === 'pesoKg' ? S.perfil.pesoActualKg : t.id === 'cuelloCm' ? 33 : t.id === 'brazoCm' ? 28 : t.id === 'musloCm' ? 55 : 80);
+    const actual = leerNum(h.valores[t.id]) ?? ultimaMedida(t.id) ?? (t.id === 'pesoKg' ? S.perfil.pesoActualKg : t.id === 'pantorrillaCm' ? 35 : t.id === 'bustoCm' ? 90 : t.id === 'cuelloCm' ? 33 : t.id === 'brazoCm' ? 28 : t.id === 'musloCm' ? 55 : 80);
     h.valores[t.id] = fmt(clamp(actual + Number(b.dataset.n), t.min, t.max));
     const input = document.querySelector(`[data-medida="${t.id}"]`); if (input) input.value = h.valores[t.id];
+    actualizarBotonMedidas(h);
   },
   'guardar-medidas': () => {
     const h = hojaActual(), m = { fecha: iso(new Date()) };
     let alguna = false;
     for (const t of TIPOS_MEDIDA) {
       const v = leerNum(h.valores[t.id]);
-      m[t.id] = v != null && v >= t.min && v <= t.max ? r1(v) : null;
-      if (m[t.id] != null) alguna = true;
+      if (v != null && v >= t.min && v <= t.max) { m[t.id] = r1(v); alguna = true; }
     }
     if (!alguna) return aviso('Escribe al menos una medida');
     S.medidas.push(m);
     if (m.pesoKg) { S.perfil.pesoActualKg = m.pesoKg; dia(claveFecha(), true).pesoKg = m.pesoKg; aplicarMetas(); }
-    guardar(); pintarHoja(); aviso('Medidas guardadas');
+    const n = medidasEscritas(h);
+    h.valores = null;
+    guardar(); pintarHoja(); aviso(n === 1 ? 'Medida guardada' : `${n} medidas guardadas`);
   },
   'borrar-medida': async (b) => {
     if (!(await preguntar('¿Eliminar este registro?', 'Eliminar'))) return;
@@ -329,7 +376,12 @@ Object.assign(acciones, {
 
 document.addEventListener('input', (ev) => {
   const el = ev.target, h = hojaActual();
-  if (h && h.tipo === 'medidas' && el.dataset.medida) h.valores[el.dataset.medida] = el.value;
+  if (h && h.tipo === 'medidas' && el.dataset.medida) { h.valores[el.dataset.medida] = el.value; actualizarBotonMedidas(h); }
+  if (h && h.tipo === 'camara' && el.id === 'cam-op') {
+    h.opacidad = Number(el.value);
+    const g = $('#cam-guia'); if (g) g.style.opacity = h.opacidad / 100;
+    const t = $('#cam-op-t'); if (t) t.textContent = h.opacidad + ' %';
+  }
 });
 document.addEventListener('change', async (ev) => {
   const el = ev.target, h = hojaActual();
@@ -340,8 +392,257 @@ document.addEventListener('change', async (ev) => {
     try {
       const blob = await comprimir(el.files[0]);
       await guardarFoto({ id: uid(), fecha: iso(new Date()), vista: h.vista, blob });
+      if (h.tipo === 'camara') { apagarCamara(); cerrar(); }
       aviso('Foto guardada'); pintarFotos();
     } catch (e) { avisoLargo(e.message); }
     el.value = '';
   }
+});
+
+// ───────────────────────── Resumen del mes (1.7) ─────────────────────────
+
+const nombreMes = (mes) => new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1, 1).toLocaleDateString('es', { month: 'long' });
+function sumarMes(mes, n) { const d = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1 + n, 1); return claveFecha(d).slice(0, 7); }
+const enMes = (fecha, mes) => claveFecha(new Date(fecha)).slice(0, 7) === mes;
+
+/** Cambio de una medida dentro del mes: última menos primera (null si hay menos de 2). */
+function cambioMes(lista) { return lista.length >= 2 ? lista[lista.length - 1] - lista[0] : null; }
+
+function datosMes(mes) {
+  const hoy = claveFecha(), primero = mes + '-01', ultimoDia = sumarDias(sumarMes(mes, 1) + '-01', -1);
+  const fin = ultimoDia < hoy ? ultimoDia : hoy, diasMes = Number(ultimoDia.slice(8));
+  const transcurridos = primero > hoy ? 0 : Number(fin.slice(8));
+  const ses = S.sesiones.filter((x) => enMes(x.fecha, mes));
+  const diasConEntreno = new Set(ses.map((x) => claveFecha(new Date(x.fecha))));
+  const meta = typeof diasMeta === 'function' ? diasMeta() : 4;
+  const esperados = Math.max(1, Math.round(meta * transcurridos / 7));
+  const pesos = [];
+  for (let i = 0; i < transcurridos; i++) { const d = dia(sumarDias(primero, i)); if (d && d.pesoKg) pesos.push(d.pesoKg); }
+  const med = S.medidas.filter((m) => enMes(m.fecha, mes)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  const serieDe = (id) => med.filter((m) => m[id] != null).map((m) => m[id]);
+  // Mejor subida de peso en un ejercicio este mes, comparado con antes del mes.
+  let mejora = null;
+  const porEj = {};
+  for (const s of S.series) (porEj[s.ejercicio] = porEj[s.ejercicio] || []).push(s);
+  for (const [nombre, regs] of Object.entries(porEj)) {
+    const antes = regs.filter((r) => claveFecha(new Date(r.fecha)) < primero), ahora = regs.filter((r) => enMes(r.fecha, mes));
+    if (!antes.length || !ahora.length) continue;
+    const dif = Math.max(...ahora.map((r) => r.kg || 0)) - Math.max(...antes.map((r) => r.kg || 0));
+    if (dif > 0 && (!mejora || dif > mejora.dif)) mejora = { nombre, dif };
+  }
+  // Día de la semana con más entrenos del plan sin hacer.
+  const faltas = {};
+  if (typeof diaPlan === 'function') for (let i = 0; i < transcurridos; i++) {
+    const k = sumarDias(primero, i); if (k >= hoy) break;
+    const n = fechaDeClave(k).getDay() + 1, d = diaPlan(n);
+    if (d && d.codigoRutina && !diasConEntreno.has(k)) faltas[n] = (faltas[n] || 0) + 1;
+  }
+  const peorDia = Object.entries(faltas).sort((a, b) => b[1] - a[1])[0];
+  return {
+    hechos: diasConEntreno.size, esperados, meta, transcurridos, diasMes, futuro: primero > hoy,
+    minutos: ses.reduce((a, x) => a + (x.minutos || 0), 0),
+    records: ses.reduce((a, x) => a + (x.records || 0), 0),
+    peso: cambioMes(pesos), cintura: cambioMes(serieDe('cinturaCm')), cadera: cambioMes(serieDe('caderaCm')),
+    mejora, peorDia: diasConEntreno.size && peorDia && peorDia[1] >= 2 ? NOMBRE_DIA[Number(peorDia[0]) - 1] : null
+  };
+}
+
+VISTAS_EXTRA.mes = function (h) {
+  const d = datosMes(h.mes), hoyMes = claveFecha().slice(0, 7), nombre = nombreMes(h.mes);
+  const Nombre = nombre.charAt(0).toUpperCase() + nombre.slice(1);
+  const constancia = Math.min(100, Math.round(d.hechos / d.esperados * 100));
+  const signo = (v, u) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))} ${u}`);
+  const horas = d.minutos >= 60 ? `${fmt(Math.round(d.minutos / 6) / 10)} horas` : `${d.minutos} minuto${d.minutos === 1 ? '' : 's'}`;
+  const mini = (t, v, nota) => `<div class="mini-tarjeta"><span class="mini suave">${t}</span><span class="valor">${v}</span>${nota ? `<span class="mini suave">${nota}</span>` : ''}</div>`;
+  const notas = [];
+  if (d.mejora) notas.push(`🌟 Mejoraste: ${esc(d.mejora.nombre)} +${fmt(d.mejora.dif)} kg`);
+  else if (d.hechos) notas.push(`🌟 Entrenaste ${d.hechos} ${d.hechos === 1 ? 'día' : 'días'} este mes`);
+  if (d.peorDia) notas.push(`🌱 Puedes trabajar: los ${d.peorDia.toLowerCase()} se te suelen pasar`);
+  if (!d.futuro) notas.push(`🎯 ${h.mes === hoyMes ? 'Meta' : 'Para el próximo mes'}: ${d.meta} días por semana${constancia >= 90 ? ' (¡vas perfecto!)' : ''}`);
+  return cabecera(`Tu ${nombre}`, '‹ Atrás') + `<div class="hoja-cuerpo pila">
+    <div class="fila entre">
+      <button class="boton secundario" style="width:auto;padding:8px 14px" data-a="mes-paso" data-n="-1">‹ ${nombreMes(sumarMes(h.mes, -1))}</button>
+      <b>${Nombre} ${h.mes.slice(0, 4)}</b>
+      <button class="boton secundario" style="width:auto;padding:8px 14px;${h.mes >= hoyMes ? 'visibility:hidden' : ''}" data-a="mes-paso" data-n="1">${nombreMes(sumarMes(h.mes, 1))} ›</button>
+    </div>
+    <div class="portada" style="background:linear-gradient(135deg,#FF4F8B,#FF8A3D)">
+      <div class="peq negrita" style="opacity:.92">🌸 Entrenamientos</div>
+      <div style="font-size:34px;font-weight:800">${d.hechos} de ${d.esperados}</div>
+      <div class="peq" style="opacity:.95">${d.minutos ? `Dedicaste ${horas} a cuidarte` : h.mes === hoyMes ? 'Tu mes apenas empieza: el primer entreno cuenta 💪' : 'Sin entrenamientos guardados este mes'}</div>
+      ${h.mes === hoyMes ? `<div class="mini" style="opacity:.85;margin-top:4px">Día ${d.transcurridos} de ${d.diasMes} · meta de ${d.meta} días por semana</div>` : ''}
+    </div>
+    <div class="cuadricula">
+      ${mini('Constancia', `${constancia} %`, `${d.hechos} de ${d.esperados} esperados`)}
+      ${mini('Peso', signo(d.peso, 'kg'), d.peso == null ? 'pésate 2 veces en el mes' : '')}
+      ${mini('Cintura', signo(d.cintura, 'cm'), d.cintura == null ? 'mídete 2 veces en el mes' : '')}
+      ${mini('Cadera', signo(d.cadera, 'cm'), d.cadera == null ? 'mídete 2 veces en el mes' : '')}
+      ${mini('Récords', `🏆 ${d.records}`, 'en tus rutinas')}
+      ${mini('Tiempo', d.minutos >= 60 ? `${fmt(Math.round(d.minutos / 6) / 10)} h` : `${d.minutos} min`, 'entrenando')}
+    </div>
+    ${notas.length ? `<div class="tarjeta pila" style="gap:8px">${notas.map((n) => `<div class="peq">${n}</div>`).join('')}</div>` : ''}
+    <div class="mini tenue">Los récords se cuentan desde la versión 1.7. El peso sale de tus registros diarios; cintura y cadera, de Medidas.</div>
+  </div>`;
+};
+
+// ───────────────────────── Cámara con guía (1.8) ─────────────────────────
+// La foto anterior se ve transparente encima para ponerte igual. Nada sale del teléfono.
+
+let camStream = null, camGuiaUrl = null, camCuenta = null;
+
+function apagarCamara() {
+  clearInterval(camCuenta); camCuenta = null;
+  if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+  if (camGuiaUrl) { URL.revokeObjectURL(camGuiaUrl); camGuiaUrl = null; }
+}
+
+VISTAS_EXTRA.camara = function (h) {
+  const espejo = h.frontal ? 'transform:scaleX(-1);' : '';
+  return `<div style="min-height:100%;display:flex;flex-direction:column;background:#1C1B22;color:#fff">
+    <div class="hoja-cab" style="background:transparent;color:#fff">
+      <button style="color:#fff" data-a="cerrar-camara">✕ Cerrar</button><h2 style="color:#fff">Foto de ${VISTAS_FOTO[h.vista].toLowerCase()}</h2>
+      <button style="color:#fff" data-a="girar-camara" aria-label="Cambiar de cámara">🔄</button></div>
+    <div class="visor">
+      <video id="cam-video" playsinline autoplay muted style="${espejo}"></video>
+      <img id="cam-guia" alt="" style="opacity:${h.opacidad / 100}" hidden>
+      <div class="visor-guia"><i style="left:50%;top:0;bottom:0;width:0;border-left:2px dashed rgba(255,123,172,.8)"></i><i style="top:33%;left:0;right:0;height:0;border-top:2px dashed rgba(255,123,172,.8)"></i><i style="top:66%;left:0;right:0;height:0;border-top:2px dashed rgba(255,123,172,.8)"></i></div>
+      <div id="cam-estado" class="visor-estado">Abriendo la cámara…</div>
+      <div id="cam-cuenta" class="visor-cuenta" hidden></div>
+    </div>
+    <div class="pila" style="padding:12px 16px calc(14px + env(safe-area-inset-bottom));gap:10px">
+      <div class="fila entre mini"><span id="cam-guia-t">Sin foto anterior de esta vista</span><span id="cam-op-t">${h.opacidad} %</span></div>
+      <input type="range" id="cam-op" min="0" max="80" step="5" value="${h.opacidad}" aria-label="Transparencia de la foto anterior">
+      <div class="segmentos oscuro">${[[0, 'Al instante'], [3, '3 s'], [10, '10 s']].map(([v, t]) => `<button class="${h.espera === v ? 'sel' : ''}" data-a="espera-camara" data-s="${v}">${t}</button>`).join('')}</div>
+      <button class="boton" style="background:linear-gradient(135deg,#FF4F8B,#9B5CFF)" data-a="disparar" id="cam-boton">📷 Tomar foto</button>
+      <div class="mini centro" style="opacity:.75">Colócate dentro de la foto anterior. Se guarda solo en tu teléfono.</div>
+    </div></div>`;
+};
+
+async function conectarCamara() {
+  const h = hojaActual(), video = $('#cam-video'), estado = $('#cam-estado');
+  if (!h || h.tipo !== 'camara' || !video) return;
+  try {
+    const previa = (await todasLasFotos()).find((f) => f.vista === h.vista);
+    if (previa) {
+      if (camGuiaUrl) URL.revokeObjectURL(camGuiaUrl);
+      camGuiaUrl = URL.createObjectURL(previa.blob);
+      const g = $('#cam-guia'); if (g) { g.src = camGuiaUrl; g.hidden = false; }
+      const t = $('#cam-guia-t'); if (t) t.textContent = 'Foto anterior: ' + new Date(previa.fecha).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+    }
+  } catch (e) { /* sin fotos guardadas */ }
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('sin cámara');
+    if (!camStream) camStream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: h.frontal ? 'user' : 'environment', width: { ideal: 1920 }, height: { ideal: 1920 } } });
+    if (hojaActual() !== h) return apagarCamara();
+    video.srcObject = camStream;
+    await video.play().catch(() => {});
+    estado.hidden = true;
+  } catch (e) {
+    estado.hidden = false;
+    estado.innerHTML = `<div class="pila" style="gap:10px;max-width:260px">
+      <div>No pude abrir la cámara.</div><div class="mini" style="opacity:.85">Revisa en Ajustes del iPhone que Safari tenga permiso de Cámara, o elige una foto de la galería.</div>
+      <label class="boton blanco">🖼️ Elegir de la galería<input type="file" accept="image/*" id="foto-progreso" hidden></label></div>`;
+  }
+}
+
+function disparar() {
+  const h = hojaActual(), video = $('#cam-video');
+  if (!h || !video || !camStream || camCuenta) return;
+  let quedan = h.espera || 0;
+  const cuenta = $('#cam-cuenta'), boton = $('#cam-boton');
+  const tomar = async () => {
+    clearInterval(camCuenta); camCuenta = null;
+    if (cuenta) cuenta.hidden = true;
+    const w = video.videoWidth, alto = video.videoHeight;
+    if (!w || !alto) return aviso('La cámara aún no está lista');
+    const escala = Math.min(1, 1400 / Math.max(w, alto)), c = document.createElement('canvas');
+    c.width = Math.round(w * escala); c.height = Math.round(alto * escala);
+    const ctx = c.getContext('2d');
+    if (h.frontal) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }   // igual que la vista previa
+    ctx.drawImage(video, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.78));
+    if (!blob) return aviso('No se pudo tomar la foto');
+    await guardarFoto({ id: uid(), fecha: iso(new Date()), vista: h.vista, blob });
+    apagarCamara(); cerrar(); aviso('Foto guardada 📸');
+  };
+  if (!quedan) return tomar();
+  if (boton) boton.textContent = 'Cancelar';
+  boton.dataset.a = 'cancelar-disparo';
+  cuenta.hidden = false; cuenta.textContent = quedan;
+  camCuenta = setInterval(() => { quedan--; if (quedan <= 0) tomar(); else cuenta.textContent = quedan; }, 1000);
+}
+acciones['cancelar-disparo'] = () => {
+  clearInterval(camCuenta); camCuenta = null;
+  const cuenta = $('#cam-cuenta'), boton = $('#cam-boton');
+  if (cuenta) cuenta.hidden = true;
+  if (boton) { boton.textContent = '📷 Tomar foto'; boton.dataset.a = 'disparar'; }
+};
+{ const cerrarAntes = acciones.cerrar; acciones.cerrar = () => { if (hojaActual() && hojaActual().tipo === 'camara') apagarCamara(); cerrarAntes(); }; }
+document.addEventListener('visibilitychange', () => {
+  const h = hojaActual();
+  if (!h || h.tipo !== 'camara') return;
+  if (document.visibilityState === 'hidden') apagarCamara(); else conectarCamara();
+});
+
+// Comparador: arrastrar la línea
+let arrastrando = null;
+const moverCorte = (ev) => {
+  const caja = arrastrando && arrastrando.getBoundingClientRect(), h = hojaActual();
+  if (!caja || !h) return;
+  const pos = clamp((ev.clientX - caja.left) / caja.width * 100, 0, 100);
+  h.corte = pos;
+  const a = $('#comp-antes'), l = $('#comp-linea');
+  if (a) a.style.clipPath = `inset(0 ${100 - pos}% 0 0)`;
+  if (l) l.style.left = pos + '%';
+};
+document.addEventListener('pointerdown', (ev) => { const c = ev.target.closest && ev.target.closest('#comparador'); if (c) { arrastrando = c; moverCorte(ev); ev.preventDefault(); } });
+document.addEventListener('pointermove', (ev) => { if (arrastrando) moverCorte(ev); });
+document.addEventListener('pointerup', () => { arrastrando = null; });
+document.addEventListener('pointercancel', () => { arrastrando = null; });
+
+// ───────────────────────── ¿Cómo me siento? (1.8) ─────────────────────────
+
+const SENSACIONES = [
+  { id: 'energia', nombre: '⚡ Energía', ops: ['Baja', 'Normal', 'Alta'] },
+  { id: 'animo', nombre: '💭 Ánimo', ops: ['Bajo', 'Normal', 'Bien'] },
+  { id: 'hinchazon', nombre: '🎈 Hinchazón', ops: ['No', 'Un poco', 'Mucha'] },
+  { id: 'hambre', nombre: '🍽️ Hambre', ops: ['Poca', 'Normal', 'Mucha'] },
+  { id: 'ropa', nombre: '👖 La ropa me queda', ops: ['Apretada', 'Igual', 'Más suelta'] },
+  { id: 'digestion', nombre: '🌿 Digestión', ops: ['Mal', 'Normal', 'Bien'] }
+];
+
+window.tarjetaSensaciones = function (k) {
+  const d = dia(k), s = (d && d.sensaciones) || {};
+  const hechas = SENSACIONES.filter((x) => s[x.id]).length;
+  return `<div class="tarjeta pila" style="gap:10px">
+    <div class="fila entre"><h3 style="margin:0">💜 ¿Cómo te sientes hoy?</h3><span class="mini suave">${hechas ? `${hechas} de ${SENSACIONES.length}` : '1 toque cada una'}</span></div>
+    ${SENSACIONES.map((x) => `<div class="pila" style="gap:5px"><span class="peq negrita">${x.nombre}</span>
+      <div class="segmentos sentir">${x.ops.map((o, i) => `<button class="${s[x.id] === i + 1 ? 'sel' : ''}" data-a="sentir" data-k="${k}" data-c="${x.id}" data-v="${i + 1}">${o}</button>`).join('')}</div></div>`).join('')}
+    <div class="fila entre"><span class="peq negrita">🌸 Período</span>
+      <button class="chip ${s.periodo ? 'sel' : ''}" data-a="sentir" data-k="${k}" data-c="periodo">${s.periodo ? '✓ Sí, hoy' : 'Marcar'}</button></div>
+    <div class="mini suave">El sueño ya lo registras arriba. Solo es para que veas tus patrones; la app no saca conclusiones médicas.</div>
+  </div>`;
+};
+
+EXTRA_PROGRESO.push(function () {
+  const hoy = claveFecha(), dias = [];
+  for (let i = 13; i >= 0; i--) dias.push(sumarDias(hoy, -i));
+  const sen = (k) => (dia(k) && dia(k).sensaciones) || {};
+  const alguna = dias.some((k) => Object.values(sen(k)).some(Boolean));
+  const tono = ['rgba(120,100,180,.10)', '#E3DDF5', '#A99BEF', '#6E55E0'];
+  const celda = (color, titulo) => `<span title="${titulo}" style="flex:1;height:16px;border-radius:5px;background:${color}"></span>`;
+  const fila = (nombre, celdas, nota) => `<div class="pila" style="gap:4px"><div class="fila entre"><span class="peq negrita">${nombre}</span><span class="mini suave">${nota}</span></div>
+    <div style="display:flex;gap:3px">${celdas}</div></div>`;
+  const filas = SENSACIONES.filter((x) => dias.some((k) => sen(k)[x.id])).map((x) =>
+    fila(x.nombre, dias.map((k) => celda(tono[sen(k)[x.id] || 0], x.ops[(sen(k)[x.id] || 1) - 1])).join(''), `claro ${x.ops[0].toLowerCase()} · oscuro ${x.ops[2].toLowerCase()}`));
+  const sueno = (k) => { const h = dia(k) ? dia(k).horasSueno : 0; return !h ? tono[0] : h < 6 ? tono[1] : h < 7.5 ? tono[2] : tono[3]; };
+  return `<div class="tarjeta pila" style="gap:12px">
+    <h3 style="margin:0">💜 Cómo me he sentido · 14 días</h3>
+    ${alguna ? '' : '<div class="peq suave">Marca en Hoy cómo te sientes. Aquí verás tus patrones junto a tus entrenos, tu sueño y tu período.</div>'}
+    ${filas.join('')}
+    ${fila('😴 Sueño', dias.map((k) => celda(sueno(k), '')).join(''), 'claro &lt;6 h · oscuro 7½ h o más')}
+    ${fila('🌸 Período', dias.map((k) => celda(sen(k).periodo ? '#FF7BAC' : tono[0], '')).join(''), '')}
+    ${fila('🏋️ Entreno', dias.map((k) => celda(sesionesDe(k).length ? '#22C47A' : tono[0], '')).join(''), '')}
+    <div class="fila entre mini suave"><span>${fechaDeClave(dias[0]).toLocaleDateString('es', { day: 'numeric', month: 'short' })}</span><span>hoy</span></div>
+  </div>`;
 });
